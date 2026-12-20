@@ -665,6 +665,18 @@ fun TestCodegenGoldenDeterminismAndConversionTable(t: ^testing.Test) {
 	// Table-driven Lin -> Variant conversion golden
 	let table = VariantConversionTable()
 	t.Assert(table.Len() >= 25)
+	var ti = 0
+	for ti < table.Len() {
+		t.Assert(VariantTypeFromLinTable(table[ti].linType) == .Some(table[ti].variantType))
+		ti += 1
+	}
+	// GO-1: lookups use an immutable const table; mutating a returned copy must not affect lookups.
+	let originalLen = table.Len()
+	table[0] = VariantConversion.New("MutatedOnly", .String)
+	t.Equal(VariantConversionTable().Len(), originalLen)
+	t.Assert(VariantConversionTable()[0].linType == "Unit")
+	t.Assert(VariantTypeFromLinTable("Unit") == .Some(.Nil))
+	t.Assert(VariantTypeFromLinTable("MutatedOnly") == .None)
 	t.Assert(VariantTypeFromLinTable("F64") == .Some(.Float))
 	t.Assert(VariantTypeFromLinTable("U32") == .Some(.Int))
 	t.Assert(VariantTypeFromLinTable("StringName") == .Some(.StringName))
