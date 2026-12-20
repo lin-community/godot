@@ -1,0 +1,606 @@
+@file:When(BuildTarget.IS_TEST)
+
+import core.math
+import std.ffi
+import std.fs
+import std.gen
+import std.os
+import std.strings
+import std.testing
+
+// Compile-time check that all Godot 4 annotations attach cleanly to Lin declarations.
+
+@GodotClass(base: "Node2D", tool: true)
+@GodotSignal(name: "health_changed", params: "new_health:I64, delta:F64")
+struct SamplePlayer {
+	@GodotExport(hint: "range", hintString: "0,1000,1")
+	pub speed: F64 = 250.0
+
+	@GodotExport
+	pub displayName: String = "Hero"
+}
+
+def SamplePlayer {
+	@GodotMethod
+	pub fun TakeDamage(var self, amount: I64) -> I64 {
+		let next = self.speed - amount as F64
+		self.speed = next
+		amount
+	}
+}
+
+fun NearEq(a: F64, b: F64, eps: F64) -> Bool {
+	math.Abs(a - b) <= eps
+}
+
+fun MakeAttr(name: String, args: List[gen.AttrArgInfo]) -> gen.AttrInfo {
+	gen.AttrInfo{
+		name: name
+		modAlias: ""
+		line: 1
+		args: args
+	}
+}
+
+fun MakeNamedArg(name: String, val: String) -> gen.AttrArgInfo {
+	gen.AttrArgInfo{ name: name; value: val }
+}
+
+fun StubProcLookup(_name: *U8) -> ?*ffi.CVoid {
+	.None
+}
+
+fun StubInitCb(_userdata: ?*ffi.CVoid, _level: I32) {
+}
+
+fun QuoteShellArg(s: String) -> String {
+	if os.HostOS() == "windows" { return "\"" + s + "\"" }
+	"'" + s + "'"
+}
+
+fun FindLocalLinBinary() -> String {
+	let isWin = os.HostOS() == "windows"
+	let binName = if isWin { "lin.exe" } else { "lin" }
+	let envBin = os.Env("LIN_BIN").Trim()
+	if envBin.Len() > 0 && fs.Exists(envBin) { return envBin }
+	let linHome = os.Env("LIN_HOME").Trim()
+	if linHome.Len() > 0 {
+		let p = linHome + "/.lin/bin/" + binName
+		if fs.Exists(p) { return p }
+	}
+	if fs.Exists("./lin/.lin/bin/" + binName) { return "./lin/.lin/bin/" + binName }
+	if fs.Exists("../lin/.lin/bin/" + binName) {
+		return "../lin/.lin/bin/" + binName
+	}
+	let home = if isWin { os.Env("USERPROFILE").Trim() } else { os.Env("HOME").Trim() }
+	if home.Len() > 0 {
+		let hp = home + "/.lin/bin/" + binName
+		if fs.Exists(hp) { return hp }
+	}
+	""
+}
+
+fun FindLocalPkgDir() -> String {
+	if fs.Exists("./lin.toml") && fs.Exists("./src/gdextension.lin") { return "." }
+	if fs.Exists("./godot/lin.toml") && fs.Exists("./godot/src/gdextension.lin") {
+		return "./godot"
+	}
+	""
+}
+
+fun RelPathFromDir(fromDir: String, targetDir: String) -> String {
+	let sb = StringBuilder.New()
+	var segCount: I64 = 0
+	for seg in fromDir.Split("/") {
+		if seg != "" && seg != "." {
+			if segCount > 0 {
+				sb.Append("/")
+			}
+			sb.Append("..")
+			segCount += 1
+		}
+	}
+	let cleanTarget = if targetDir.StartsWith("./") { targetDir.Slice(2, targetDir.Len()) } else { targetDir }
+	if cleanTarget != "" && cleanTarget != "." {
+		if segCount > 0 {
+			sb.Append("/")
+		}
+		sb.Append(cleanTarget)
+	}
+	sb.Build()
+}
+
+@Test
+fun TestMathValueTypesAndVariantUnion(t: ^testing.Test) {
+	// SamplePlayer annotation compile check
+	var player = SamplePlayer{}
+	t.Equal(player.TakeDamage(25), 25)
+	t.Assert(NearEq(player.speed, 225.0, 1e-6))
+
+	// Vector2
+	let v2a = Vector2.New(3.0 as F32, 4.0 as F32)
+	let v2b = Vector2.New(1.0 as F32, 2.0 as F32)
+	t.Assert(NearEq(v2a.Length() as F64, 5.0, 1e-5))
+	t.Assert(NearEq(v2a.Dot(v2b) as F64, 11.0, 1e-5))
+	t.Assert(NearEq(v2a.Cross(v2b) as F64, 2.0, 1e-5))
+	let v2n = v2a.Normalized()
+	t.Assert(NearEq(v2n.Length() as F64, 1.0, 1e-5))
+	let v2m = Vector2.Zero().Lerp(Vector2.New(10.0 as F32, 20.0 as F32), 0.25 as F32)
+	t.Assert(NearEq(v2m.x as F64, 2.5, 1e-5))
+	t.Assert(NearEq(v2m.y as F64, 5.0, 1e-5))
+
+	// Vector3
+	let right = Vector3.Right()
+	let up = Vector3.Up()
+	let fwd = right.Cross(up)
+	t.Assert(NearEq(fwd.x as F64, 0.0, 1e-5))
+	t.Assert(NearEq(fwd.y as F64, 0.0, 1e-5))
+	t.Assert(NearEq(fwd.z as F64, 1.0, 1e-5))
+	t.Assert(NearEq(Vector3.New(1.0 as F32, 2.0 as F32, 2.0 as F32).Length() as F64, 3.0, 1e-5))
+
+	// Color
+	let c = Color.Rgba(1.0 as F32, 0.5 as F32, 0.0 as F32, 1.0 as F32)
+	t.Equal(c.ToHex(), "#ff8000ff")
+	let cl = Color.Black().Lerp(Color.White(), 0.5 as F32)
+	t.Assert(NearEq(cl.r as F64, 0.5, 1e-5))
+
+	// Transform2D (90 deg rotation + translation)
+	let t2 = Transform2D.FromRotationOrigin(math.PI * 0.5, Vector2.New(10.0 as F32, 5.0 as F32))
+	let pt = t2.Xform(Vector2.New(2.0 as F32, 0.0 as F32))
+	t.Assert(NearEq(pt.x as F64, 10.0, 1e-4))
+	t.Assert(NearEq(pt.y as F64, 7.0, 1e-4))
+	t.Assert(NearEq(t2.Determinant() as F64, 1.0, 1e-4))
+
+	let scaled = Transform2D.FromScaleOrigin(Vector2.New(2.0 as F32, 3.0 as F32), Vector2.Zero())
+	let composed = t2.Mul(scaled)
+	t.Assert(NearEq(composed.Determinant() as F64, 6.0, 1e-4))
+
+	// StringName
+	let sn1 = StringName.New("_process")
+	let sn2 = StringName.New("_process")
+	let sn3 = StringName.New("_ready")
+	t.Assert(sn1.Equals(sn2))
+	t.Assert(!sn1.Equals(sn3))
+	t.Assert(sn1.hash != 0u64)
+
+	// Variant tagged union
+	let vNil: Variant = .Nil
+	t.Assert(vNil.IsNil())
+	t.Assert(vNil.VariantType() == .Nil)
+	t.Equal(vNil.ToString(), "null")
+
+	let vInt: Variant = .Int(42)
+	t.Assert(vInt.VariantType() == .Int)
+	t.Assert(vInt.AsInt() == .Some(42))
+	t.Assert(NearEq(vInt.AsFloat() ?? 0.0, 42.0, 1e-6))
+
+	let vStr: Variant = .StringName(sn1)
+	t.Assert(vStr.VariantType() == .StringName)
+	t.Assert(vStr.AsString() == .Some("_process"))
+
+	let vArr: Variant = .Array([.Bool(true), .Int(7), .String("ok")])
+	t.Assert(vArr.VariantType() == .Array)
+	t.Equal(vArr.ToString(), "[true, 7, ok]")
+}
+
+@Test
+fun TestGdExtensionCAbiLayoutsAndPopulateInit(t: ^testing.Test) {
+	let ptrSz = SizeOf[USize]()
+
+	// Exact C ABI struct sizes
+	t.Equal(SizeOf[Vector2](), 8)
+	t.Equal(SizeOf[Vector3](), 12)
+	t.Equal(SizeOf[Color](), 16)
+	t.Equal(SizeOf[Transform2D](), 24)
+	t.Equal(SizeOf[GDExtensionCallError](), 12)
+	t.Assert(SizeOf[GDExtensionInitialization]() >= 4 + 3 * ptrSz)
+	t.Assert(SizeOf[GDExtensionPropertyInfo]() >= 12 + 3 * ptrSz)
+	t.Assert(SizeOf[GDExtensionClassMethodInfo]() >= 16 + 7 * ptrSz)
+	t.Assert(SizeOf[GDExtensionClassCreationInfo2]() >= 19 * ptrSz)
+
+	// VariantType roundtrip 0..38
+	var code: I32 = 0 as I32
+	for code <= 38 as I32 {
+		match GDExtensionVariantType.FromCode(code) {
+			.Some(vt) => t.Assert(vt.ToCode() == code)
+			.None => t.Assert(false)
+		}
+		code += 1 as I32
+	}
+	t.Assert(GDExtensionVariantType.FromCode(999 as I32) == .None)
+	t.Assert(GDExtensionVariantType.PackedColorArray.ToCode() == 37 as I32)
+
+	// GDExtensionInterface & PopulateInitialization
+	let iface = GDExtensionInterface.New(.Some(ffi.CFunc.Of(StubProcLookup)), .None)
+	t.Assert(!iface.HasProc("classdb_register_extension_class2"))
+
+	var initStruct = GDExtensionInitialization{}
+	let ok = PopulateInitialization(unsafe &initStruct, .Scene, .Some(ffi.CFunc.Of(StubInitCb)), .Some(ffi.CFunc.Of(StubInitCb)))
+	t.Assert(ok == 1u8)
+	t.Assert(initStruct.minimumInitializationLevel == GDEXTENSION_INITIALIZATION_SCENE)
+	t.Assert(initStruct.initialize != .None)
+	t.Assert(initStruct.deinitialize != .None)
+}
+
+@Test
+fun TestExtensionRegistryAndLifecycleOrdering(t: ^testing.Test) {
+	var reg = ExtensionRegistry.New("my_game_init")
+
+	t.Assert(reg.RegisterClass("Player", "Node2D").Ok() != .None)
+	// Duplicate class rejected
+	match reg.RegisterClass("Player", "Node2D") {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.Contains("duplicate Godot class"))
+	}
+	// Unknown class rejected for method/property/signal
+	match reg.RegisterMethod("Missing", RegisteredMethod.New("foo", [], .Nil)) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.Contains("unknown Godot class"))
+	}
+
+	t.Assert(reg.RegisterProperty("Player", RegisteredProperty.New("speed", .Float, "get_speed", "set_speed")).Ok() != .None)
+	match reg.RegisterProperty("Player", RegisteredProperty.New("speed", .Float, "get_speed", "set_speed")) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.Contains("duplicate property"))
+	}
+
+	t.Assert(reg.RegisterMethod("Player", RegisteredMethod.New("take_damage", [.Int], .Int)).Ok() != .None)
+	t.Assert(reg.RegisterSignal("Player", RegisteredSignal.New("health_changed", ["hp"], [.Int])).Ok() != .None)
+
+	t.Equal(reg.ClassCount(), 1)
+	t.Equal(reg.TotalProperties(), 1)
+	t.Equal(reg.TotalMethods(), 1)
+	t.Equal(reg.TotalSignals(), 1)
+
+	match reg.FindClass("Player") {
+		.Some(c) => {
+			t.Equal(c.baseClass, "Node2D")
+			t.Equal(c.methods[0].name, "take_damage")
+		}
+		.None => t.Assert(false)
+	}
+
+	// Register multiple hooks across levels and verify forward init / reverse deinit order
+	reg.OnLevel(.Core, "core_a", .None, .None)
+	reg.OnLevel(.Scene, "scene_first", .None, .None)
+	reg.OnLevel(.Scene, "scene_second", .None, .None)
+	reg.OnLevel(.Editor, "editor_tools", .None, .None)
+
+	reg.InitializeAll()
+	reg.DeinitializeAll()
+
+	t.Equal(reg.lifecycleLog.Len(), 8)
+	t.Equal(reg.lifecycleLog[0], "init:CORE:core_a")
+	t.Equal(reg.lifecycleLog[1], "init:SCENE:scene_first")
+	t.Equal(reg.lifecycleLog[2], "init:SCENE:scene_second")
+	t.Equal(reg.lifecycleLog[3], "init:EDITOR:editor_tools")
+	t.Equal(reg.lifecycleLog[4], "deinit:EDITOR:editor_tools")
+	t.Equal(reg.lifecycleLog[5], "deinit:SCENE:scene_second")
+	t.Equal(reg.lifecycleLog[6], "deinit:SCENE:scene_first")
+	t.Equal(reg.lifecycleLog[7], "deinit:CORE:core_a")
+}
+
+@Test
+fun TestGdExtensionManifestGenerationAllTargets(t: ^testing.Test) {
+	let opts = GeneratorOptions{
+		entrySymbol: "parcel_init"
+		compatibilityMinimum: "4.3"
+		reloadable: true
+		libName: "parcel_ext"
+		binDir: "res://addons/parcel/bin/"
+	}
+	let manifest = GenerateGdExtensionManifest(opts)
+	t.Assert(manifest.Contains("[configuration]"))
+	t.Assert(manifest.Contains("entry_symbol = \"parcel_init\""))
+	t.Assert(manifest.Contains("compatibility_minimum = \"4.3\""))
+	t.Assert(manifest.Contains("reloadable = true"))
+	t.Assert(manifest.Contains("[libraries]"))
+	t.Assert(manifest.Contains("macos.arm64 = \"res://addons/parcel/bin/libparcel_ext.macos.arm64.dylib\""))
+	t.Assert(manifest.Contains("windows.x86_64 = \"res://addons/parcel/bin/parcel_ext.windows.x86_64.dll\""))
+	t.Assert(manifest.Contains("linux.x86_64 = \"res://addons/parcel/bin/libparcel_ext.linux.x86_64.so\""))
+	t.Assert(manifest.Contains("linux.arm64 = \"res://addons/parcel/bin/libparcel_ext.linux.arm64.so\""))
+	t.Assert(manifest.Contains("android.arm64 = \"res://addons/parcel/bin/libparcel_ext.android.arm64.so\""))
+	t.Assert(manifest.Contains("ios.arm64 = \"res://addons/parcel/bin/libparcel_ext.ios.arm64.a\""))
+	t.Assert(manifest.Contains("web.wasm32 = \"res://addons/parcel/bin/parcel_ext.web.wasm32.wasm\""))
+}
+
+@Test
+fun TestSnapshotAndSourceCodegenGoldens(t: ^testing.Test) {
+	// 1. Direct Lin source extraction (testing `base = "Node2D"` syntax!)
+	let src = """
+		@GodotClass(base = "Node2D", tool = true)
+		@GodotSignal(name = "health_changed", params = "new_health:I64, ratio:F64")
+		pub struct HeroNode {
+			@GodotExport(hint = "range", hintString = "0,500,1")
+			pub moveSpeed: F64 = 300.0
+
+			@GodotExport
+			pub pos: Vector2
+		}
+
+		def HeroNode {
+			@GodotMethod
+			pub fun ApplyDamage(var self, amount: I64) -> Bool {
+				true
+			}
+		}
+
+		@GodotMethod(name = "reset_hero")
+		pub fun ResetHero(h: ^HeroNode) -> Unit {}
+		"""
+
+	let opts = GeneratorOptions{ entrySymbol: "hero_gdext_init"; libName: "hero_ext" }
+	let bundle = GenerateFromSource("src/hero.lin", src, opts)
+	t.Assert(!bundle.schema.HasErrors(), "expected zero diagnostics for valid HeroNode source")
+	t.Equal(bundle.bindingsFileName, "godot_bindings.gen.lin")
+	t.Equal(bundle.manifestFileName, "hero_ext.gdextension")
+	t.Equal(bundle.schema.classes.Len(), 1)
+
+	let cls = bundle.schema.classes[0]
+	t.Equal(cls.name, "HeroNode")
+	t.Equal(cls.baseClass, "Node2D")
+	t.Assert(cls.isTool)
+	t.Equal(cls.exports.Len(), 2)
+	t.Equal(cls.exports[0].godotName, "move_speed")
+	t.Equal(cls.exports[1].godotName, "pos")
+	t.Equal(cls.methods.Len(), 2)
+	t.Equal(cls.signals.Len(), 1)
+
+	let code = bundle.bindingsLin
+	t.Assert(code.Contains("import godot"))
+	t.Assert(code.Contains("import std.ffi"))
+	t.Assert(code.Contains("@Export(\"hero_gdext_init\")"))
+	t.Assert(code.Contains("reg.RegisterClassWithOptions(\"HeroNode\", \"Node2D\", true)"))
+	t.Assert(code.Contains("RegisteredProperty.New(\"move_speed\", .Float, \"get_move_speed\", \"set_move_speed\").WithHint(1u32, \"0,500,1\")"))
+	t.Assert(code.Contains("RegisteredProperty.New(\"pos\", .Vector2, \"get_pos\", \"set_pos\")"))
+	t.Assert(code.Contains("RegisteredMethod.New(\"apply_damage\", [.Int], .Bool)"))
+	t.Assert(code.Contains("RegisteredMethod.New(\"reset_hero\", [], .Nil)"))
+	t.Assert(code.Contains("RegisteredSignal.New(\"health_changed\", [\"new_health\", \"ratio\"], [.Int, .Float])"))
+	t.Assert(code.Contains("godot.PopulateInitialization(init, .Scene,"))
+
+	// 2. Snapshot-based extraction golden test
+	let snap = gen.Snapshot{
+		schemaVersion: 1
+		projectDir: "game"
+		modules: []
+		structs: [gen.StructInfo{
+		name: "Enemy3D"
+		modAlias: ""
+		file: "src/enemy.lin"
+		line: 4
+		vis: "pub"
+		attrs: [MakeAttr("GodotClass", [MakeNamedArg("base", "CharacterBody3D")]), MakeAttr("GodotSignal", [MakeNamedArg("name", "defeated")])]
+		typeParams: []
+		fields: [gen.FieldInfo{
+		name: "target"
+		line: 6
+		typ: "Vector3"
+		resolvedType: "Vector3"
+		vis: "pub"
+		isLet: false
+		attrs: [MakeAttr("GodotExport", [])]
+	}]
+	}]
+		enums: []
+		functions: [gen.FuncInfo{
+		owner: "Enemy3D"
+		traitName: ""
+		name: "SetAlert"
+		modAlias: ""
+		file: "src/enemy.lin"
+		line: 12
+		vis: "pub"
+		attrs: [MakeAttr("GodotMethod", [])]
+		typeParams: []
+		params: [gen.ParamInfo{
+		name: "self"
+		typ: "Enemy3D"
+		resolvedType: "Enemy3D"
+		isVar: true
+		isSelf: true
+		isVariadic: false
+	}, gen.ParamInfo{
+		name: "active"
+		typ: "Bool"
+		resolvedType: "Bool"
+		isVar: false
+		isSelf: false
+		isVariadic: false
+	}]
+		retType: "Unit"
+		resolvedRetType: "Unit"
+	}]
+	}
+
+	let snapBundle = Generate(snap, GeneratorOptions.Default())
+	t.Assert(!snapBundle.schema.HasErrors())
+	t.Assert(snapBundle.bindingsLin.Contains("RegisterClassWithOptions(\"Enemy3D\", \"CharacterBody3D\", false)"))
+	t.Assert(snapBundle.bindingsLin.Contains("RegisteredProperty.New(\"target\", .Vector3"))
+	t.Assert(snapBundle.bindingsLin.Contains("RegisteredMethod.New(\"set_alert\", [.Bool], .Nil)"))
+	t.Assert(snapBundle.bindingsLin.Contains("RegisteredSignal.New(\"defeated\", [], [])"))
+}
+
+@Test
+fun TestDiagnosticsAndStaleFileCleanup(t: ^testing.Test) {
+	// Diagnostics for bad base class, unsupported field type, duplicate method, orphan method
+	let badSrc = """
+		@GodotClass(base = "123Invalid")
+		pub struct BadNode {
+			@GodotExport
+			pub table: Map[String, I64]
+		}
+
+		@GodotMethod(owner = "NonExistentClass")
+		pub fun Orphan() -> Unit {}
+		"""
+	let badSchema = ExtractSchemaFromSource("src/bad.lin", badSrc, GeneratorOptions.Default())
+	t.Assert(badSchema.HasErrors())
+	var sawBadBase = false
+	var sawBadExport = false
+	var sawOrphan = false
+	for d in badSchema.diagnostics {
+		if d.message.Contains("invalid @GodotClass base class") {
+			sawBadBase = true
+		}
+		if d.message.Contains("unsupported @GodotExport field type") {
+			sawBadExport = true
+		}
+		if d.message.Contains("could not be associated with a known @GodotClass") {
+			sawOrphan = true
+		}
+	}
+	t.Assert(sawBadBase)
+	t.Assert(sawBadExport)
+	t.Assert(sawOrphan)
+
+	// RunInput stale file cleanup via .lin_gen_manifest
+	let snapJson = "{\"schemaVersion\":1,\"projectDir\":\"game\",\"modules\":[],\"structs\":[{\"name\":\"Ship\",\"modAlias\":\"\",\"file\":\"src/ship.lin\",\"line\":3,\"vis\":\"pub\",\"attrs\":[{\"name\":\"GodotClass\",\"modAlias\":\"\",\"line\":2,\"args\":[{\"name\":\"base\",\"value\":\"Node2D\"}]}],\"typeParams\":[],\"fields\":[]}],\"enums\":[],\"functions\":[]}"
+	let tmp = t.TempDir().Replace("\\", "/")
+	let outDir = tmp + "/gen_out"
+	let diagPath = tmp + "/diag.txt"
+	let inp = gen.GenInput{
+		phase: "sem"
+		projectDir: "."
+		outputDir: outDir
+		inputs: []
+		snapshotPath: ""
+		snapshotJson: snapJson
+		diagOutPath: diagPath
+	}
+
+	let opts1 = GeneratorOptions{ libName: "old_game"; bindingsOutFile: "old_bindings.gen.lin" }
+	t.Equal(RunInput(inp, opts1), 0)
+	t.Assert(fs.Exists(outDir + "/old_bindings.gen.lin"))
+	t.Assert(fs.Exists(outDir + "/old_game.gdextension"))
+
+	let opts2 = GeneratorOptions{ libName: "new_game"; bindingsOutFile: "godot_bindings.gen.lin" }
+	t.Equal(RunInput(inp, opts2), 0)
+	t.Assert(fs.Exists(outDir + "/godot_bindings.gen.lin"))
+	t.Assert(fs.Exists(outDir + "/new_game.gdextension"))
+	t.Assert(!fs.Exists(outDir + "/old_bindings.gen.lin"), "stale bindings file should be removed")
+	t.Assert(!fs.Exists(outDir + "/old_game.gdextension"), "stale manifest file should be removed")
+
+	// Empty snapshot reports error diagnostic
+	let badInp = gen.GenInput{
+		phase: "sem"
+		projectDir: "."
+		outputDir: outDir
+		inputs: []
+		snapshotPath: ""
+		snapshotJson: ""
+		diagOutPath: diagPath
+	}
+	t.Equal(RunInput(badInp, opts2), 1)
+	t.Assert((fs.ReadText(diagPath).Ok() ?? "").Contains("error|lin.toml|1|"))
+
+	// CLI flag overrides
+	let cli = ApplyGodotEnvAndArgsOverrides(GeneratorOptions.Default(), ["gen", "--entry-symbol", "game_init", "--lib", "space_sim", "--compat", "4.4", "--bin-dir", "res://native", "--bindings-out", "bind.gen.lin", "--manifest-out", "space.gdextension", "--no-reloadable", "--no-banner", "--snapshot", "snap.json", "--out-dir", "out"])
+	t.Equal(cli.opts.entrySymbol, "game_init")
+	t.Equal(cli.opts.libName, "space_sim")
+	t.Equal(cli.opts.compatibilityMinimum, "4.4")
+	t.Equal(cli.opts.binDir, "res://native")
+	t.Equal(cli.opts.EffectiveBindingsFileName(), "bind.gen.lin")
+	t.Equal(cli.opts.EffectiveManifestFileName(), "space.gdextension")
+	t.Assert(!cli.opts.reloadable)
+	t.Assert(!cli.opts.emitBanner)
+	t.Equal(cli.customSnapPath, "snap.json")
+	t.Equal(cli.customOutDir, "out")
+}
+
+@Test
+fun TestEndToEndStdGenAndGeneratedLinCompilesCleanly(t: ^testing.Test) {
+	let linBin = FindLocalLinBinary()
+	let pkgDir = FindLocalPkgDir()
+	if linBin == "" || pkgDir == "" { return }
+
+	let tmp = t.TempDir().Replace("\\", "/")
+	let appDir = tmp + "/godot_e2e_app"
+	t.Assert(fs.EnsureDir(appDir + "/src").Ok() != .None)
+
+	let relPkg = RelPathFromDir(appDir, pkgDir)
+	let tomlSrc = """
+		[package]
+		name = "godot_e2e_app"
+		version = "0.1.0"
+		entry = "src"
+
+		[dependencies]
+		godot = { path = "__PKG_DIR__" }
+
+		[[generators]]
+		name = "godot_gdext"
+		phase = "sem"
+		entry = "godot_gen.lin"
+		output = "generated/godot"
+		""".Replace("__PKG_DIR__", relPkg)
+
+	let genEntry = """
+		import godot
+
+		pub fun Main() -> I64 {
+			let opts = godot.GeneratorOptions{
+				entrySymbol: "demo_gdext_init"
+				compatibilityMinimum: "4.3"
+				libName: "demo_game"
+			}
+			godot.RunCliWithOptions(opts)
+		}
+		"""
+
+	let playerSrc = """
+		import godot
+
+		@godot.GodotClass(base: "Node2D")
+		@godot.GodotSignal(name: "scored", params: "points:I64")
+		pub struct DemoPlayer {
+			@godot.GodotExport
+			pub speed: F64 = 120.0
+		}
+
+		def DemoPlayer {
+			@godot.GodotMethod
+			pub fun AddScore(var self, delta: I64) -> I64 {
+				self.speed += delta as F64
+				delta
+			}
+		}
+		"""
+
+	t.Assert(fs.WriteText(appDir + "/lin.toml", tomlSrc).Ok() != .None)
+	t.Assert(fs.WriteText(appDir + "/godot_gen.lin", genEntry).Ok() != .None)
+	t.Assert(fs.WriteText(appDir + "/src/player.lin", playerSrc).Ok() != .None)
+
+	// 1. Run `lin check --deny-warnings` on the user app to trigger `std.gen` (`phase = "sem"`)
+	let checkAppCmd = QuoteShellArg(linBin) + " check --deny-warnings " + QuoteShellArg(appDir)
+	t.Equal(os.RunCmd(checkAppCmd), 0, "std.gen phase=sem godot generator must pass lin check --deny-warnings")
+
+	let genLin = fs.ReadText(appDir + "/generated/godot/godot_bindings.gen.lin").Ok() ?? ""
+	let genManifest = fs.ReadText(appDir + "/generated/godot/demo_game.gdextension").Ok() ?? ""
+	t.Assert(genLin.Contains("@Export(\"demo_gdext_init\")"))
+	t.Assert(genLin.Contains("RegisterClassWithOptions(\"DemoPlayer\", \"Node2D\", false)"))
+	t.Assert(genLin.Contains("RegisteredProperty.New(\"speed\", .Float, \"get_speed\", \"set_speed\")"))
+	t.Assert(genLin.Contains("RegisteredMethod.New(\"add_score\", [.Int], .Int)"))
+	t.Assert(genLin.Contains("RegisteredSignal.New(\"scored\", [\"points\"], [.Int])"))
+	t.Assert(genManifest.Contains("entry_symbol = \"demo_gdext_init\""))
+	t.Assert(genManifest.Contains("macos.arm64 = \"res://bin/libdemo_game.macos.arm64.dylib\""))
+	t.Assert(genManifest.Contains("web.wasm32 = \"res://bin/demo_game.web.wasm32.wasm\""))
+
+	// 2. Verify the generated `godot_bindings.gen.lin` compiles cleanly with `lin check --deny-warnings`!
+	let verifyDir = tmp + "/godot_verify_gen"
+	t.Assert(fs.EnsureDir(verifyDir + "/src").Ok() != .None)
+	let relPkgVerify = RelPathFromDir(verifyDir, pkgDir)
+	let verifyToml = """
+		[package]
+		name = "godot_verify_gen"
+		version = "0.1.0"
+		entry = "src"
+
+		[dependencies]
+		godot = { path = "__PKG_DIR__" }
+		""".Replace("__PKG_DIR__", relPkgVerify)
+	t.Assert(fs.WriteText(verifyDir + "/lin.toml", verifyToml).Ok() != .None)
+	t.Assert(fs.WriteText(verifyDir + "/src/godot_bindings.gen.lin", genLin).Ok() != .None)
+
+	let verifyCmd = QuoteShellArg(linBin) + " check --deny-warnings " + QuoteShellArg(verifyDir)
+	t.Equal(os.RunCmd(verifyCmd), 0, "generated godot_bindings.gen.lin must compile cleanly under lin check --deny-warnings")
+}

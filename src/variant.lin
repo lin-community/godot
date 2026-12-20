@@ -1,0 +1,537 @@
+//! Godot 4 math/value types (`Vector2`, `Vector3`, `Color`, `Transform2D`, `StringName`) and `Variant` tagged union.
+
+import core.math
+import std.strings
+
+// --- Vector2 (8 bytes, @ReprC) ---
+
+/// 2D single-precision floating-point vector matching Godot 4 `Vector2` (8 bytes).
+@ReprC
+pub struct Vector2 {
+	pub x: F32 = 0.0 as F32
+	pub y: F32 = 0.0 as F32
+}
+
+def Vector2 {
+	pub fun New(x: F32, y: F32) -> Vector2 {
+		Vector2{ x: x; y: y }
+	}
+
+	pub fun Zero() -> Vector2 {
+		Vector2{ x: 0.0 as F32; y: 0.0 as F32 }
+	}
+
+	pub fun One() -> Vector2 {
+		Vector2{ x: 1.0 as F32; y: 1.0 as F32 }
+	}
+
+	pub fun Right() -> Vector2 {
+		Vector2{ x: 1.0 as F32; y: 0.0 as F32 }
+	}
+
+	pub fun Up() -> Vector2 {
+		Vector2{ x: 0.0 as F32; y: -1.0 as F32 }
+	}
+
+	pub fun Add(self, other: Vector2) -> Vector2 {
+		Vector2{ x: self.x + other.x; y: self.y + other.y }
+	}
+
+	pub fun Sub(self, other: Vector2) -> Vector2 {
+		Vector2{ x: self.x - other.x; y: self.y - other.y }
+	}
+
+	pub fun Scale(self, s: F32) -> Vector2 {
+		Vector2{ x: self.x * s; y: self.y * s }
+	}
+
+	pub fun Dot(self, other: Vector2) -> F32 {
+		self.x * other.x + self.y * other.y
+	}
+
+	pub fun Cross(self, other: Vector2) -> F32 {
+		self.x * other.y - self.y * other.x
+	}
+
+	pub fun LengthSquared(self) -> F32 {
+		self.x * self.x + self.y * self.y
+	}
+
+	pub fun Length(self) -> F32 {
+		math.Sqrt(self.LengthSquared() as F64) as F32
+	}
+
+	pub fun Normalized(self) -> Vector2 {
+		let len = self.Length()
+		if len == 0.0 as F32 { return Vector2.Zero() }
+		Vector2{ x: self.x / len; y: self.y / len }
+	}
+
+	pub fun DistanceTo(self, other: Vector2) -> F32 {
+		self.Sub(other).Length()
+	}
+
+	pub fun Lerp(self, to: Vector2, weight: F32) -> Vector2 {
+		Vector2{
+			x: self.x + (to.x - self.x) * weight
+			y: self.y + (to.y - self.y) * weight
+		}
+	}
+}
+
+def Vector2: ToString {
+	pub fun ToString(self) -> String {
+		"Vector2(" + (self.x as F64).ToString() + ", " + (self.y as F64).ToString() + ")"
+	}
+}
+
+// --- Vector3 (12 bytes, @ReprC) ---
+
+/// 3D single-precision floating-point vector matching Godot 4 `Vector3` (12 bytes).
+@ReprC
+pub struct Vector3 {
+	pub x: F32 = 0.0 as F32
+	pub y: F32 = 0.0 as F32
+	pub z: F32 = 0.0 as F32
+}
+
+def Vector3 {
+	pub fun New(x: F32, y: F32, z: F32) -> Vector3 {
+		Vector3{ x: x; y: y; z: z }
+	}
+
+	pub fun Zero() -> Vector3 {
+		Vector3{ x: 0.0 as F32; y: 0.0 as F32; z: 0.0 as F32 }
+	}
+
+	pub fun One() -> Vector3 {
+		Vector3{ x: 1.0 as F32; y: 1.0 as F32; z: 1.0 as F32 }
+	}
+
+	pub fun Up() -> Vector3 {
+		Vector3{ x: 0.0 as F32; y: 1.0 as F32; z: 0.0 as F32 }
+	}
+
+	pub fun Right() -> Vector3 {
+		Vector3{ x: 1.0 as F32; y: 0.0 as F32; z: 0.0 as F32 }
+	}
+
+	pub fun Forward() -> Vector3 {
+		Vector3{ x: 0.0 as F32; y: 0.0 as F32; z: -1.0 as F32 }
+	}
+
+	pub fun Add(self, other: Vector3) -> Vector3 {
+		Vector3{ x: self.x + other.x; y: self.y + other.y; z: self.z + other.z }
+	}
+
+	pub fun Sub(self, other: Vector3) -> Vector3 {
+		Vector3{ x: self.x - other.x; y: self.y - other.y; z: self.z - other.z }
+	}
+
+	pub fun Scale(self, s: F32) -> Vector3 {
+		Vector3{ x: self.x * s; y: self.y * s; z: self.z * s }
+	}
+
+	pub fun Dot(self, other: Vector3) -> F32 {
+		self.x * other.x + self.y * other.y + self.z * other.z
+	}
+
+	pub fun Cross(self, other: Vector3) -> Vector3 {
+		Vector3{
+			x: self.y * other.z - self.z * other.y
+			y: self.z * other.x - self.x * other.z
+			z: self.x * other.y - self.y * other.x
+		}
+	}
+
+	pub fun LengthSquared(self) -> F32 {
+		self.x * self.x + self.y * self.y + self.z * self.z
+	}
+
+	pub fun Length(self) -> F32 {
+		math.Sqrt(self.LengthSquared() as F64) as F32
+	}
+
+	pub fun Normalized(self) -> Vector3 {
+		let len = self.Length()
+		if len == 0.0 as F32 { return Vector3.Zero() }
+		Vector3{ x: self.x / len; y: self.y / len; z: self.z / len }
+	}
+
+	pub fun DistanceTo(self, other: Vector3) -> F32 {
+		self.Sub(other).Length()
+	}
+
+	pub fun Lerp(self, to: Vector3, weight: F32) -> Vector3 {
+		Vector3{
+			x: self.x + (to.x - self.x) * weight
+			y: self.y + (to.y - self.y) * weight
+			z: self.z + (to.z - self.z) * weight
+		}
+	}
+}
+
+def Vector3: ToString {
+	pub fun ToString(self) -> String {
+		"Vector3(" + (self.x as F64).ToString() + ", " + (self.y as F64).ToString() + ", " + (self.z as F64).ToString() + ")"
+	}
+}
+
+// --- Color (16 bytes, @ReprC) ---
+
+/// Linear RGBA floating-point color matching Godot 4 `Color` (16 bytes).
+@ReprC
+pub struct Color {
+	pub r: F32 = 0.0 as F32
+	pub g: F32 = 0.0 as F32
+	pub b: F32 = 0.0 as F32
+	pub a: F32 = 1.0 as F32
+}
+
+fun ClampUnitByte(v: F32) -> U8 {
+	var f = v as F64
+	if f < 0.0 {
+		f = 0.0
+	}
+	if f > 1.0 {
+		f = 1.0
+	}
+	let scaled = f * 255.0 + 0.5
+	scaled as I64 as U8
+}
+
+fun ByteToHexLower(b: U8) -> String {
+	let digits = "0123456789abcdef"
+	let v = b as I64
+	let sb = StringBuilder.New()
+	sb.AppendByte(digits.ByteAt(v >> 4 & 15))
+	sb.AppendByte(digits.ByteAt(v & 15))
+	sb.Build()
+}
+
+def Color {
+	pub fun Rgba(r: F32, g: F32, b: F32, a: F32) -> Color {
+		Color{
+			r: r
+			g: g
+			b: b
+			a: a
+		}
+	}
+
+	pub fun Rgb(r: F32, g: F32, b: F32) -> Color {
+		Color{
+			r: r
+			g: g
+			b: b
+			a: 1.0 as F32
+		}
+	}
+
+	pub fun White() -> Color {
+		Color.Rgba(1.0 as F32, 1.0 as F32, 1.0 as F32, 1.0 as F32)
+	}
+
+	pub fun Black() -> Color {
+		Color.Rgba(0.0 as F32, 0.0 as F32, 0.0 as F32, 1.0 as F32)
+	}
+
+	pub fun Red() -> Color {
+		Color.Rgb(1.0 as F32, 0.0 as F32, 0.0 as F32)
+	}
+
+	pub fun Green() -> Color {
+		Color.Rgb(0.0 as F32, 1.0 as F32, 0.0 as F32)
+	}
+
+	pub fun Blue() -> Color {
+		Color.Rgb(0.0 as F32, 0.0 as F32, 1.0 as F32)
+	}
+
+	pub fun Transparent() -> Color {
+		Color.Rgba(0.0 as F32, 0.0 as F32, 0.0 as F32, 0.0 as F32)
+	}
+
+	pub fun Lerp(self, to: Color, weight: F32) -> Color {
+		Color{
+			r: self.r + (to.r - self.r) * weight
+			g: self.g + (to.g - self.g) * weight
+			b: self.b + (to.b - self.b) * weight
+			a: self.a + (to.a - self.a) * weight
+		}
+	}
+
+	/// Formats this color as `#rrggbbaa`.
+
+	pub fun ToHex(self) -> String {
+		"#" + ByteToHexLower(ClampUnitByte(self.r)) + ByteToHexLower(ClampUnitByte(self.g)) + ByteToHexLower(ClampUnitByte(self.b)) + ByteToHexLower(ClampUnitByte(self.a))
+	}
+}
+
+def Color: ToString {
+	pub fun ToString(self) -> String {
+		"Color(" + (self.r as F64).ToString() + ", " + (self.g as F64).ToString() + ", " + (self.b as F64).ToString() + ", " + (self.a as F64).ToString() + ")"
+	}
+}
+
+// --- Transform2D (24 bytes, @ReprC) ---
+
+/// 2x3 affine transformation matrix matching Godot 4 `Transform2D` (3 `Vector2` columns: `x`, `y`, `origin`, 24 bytes).
+@ReprC
+pub struct Transform2D {
+	pub x: Vector2 = Vector2{ x: 1.0 as F32; y: 0.0 as F32 }
+	pub y: Vector2 = Vector2{ x: 0.0 as F32; y: 1.0 as F32 }
+	pub origin: Vector2 = Vector2{ x: 0.0 as F32; y: 0.0 as F32 }
+}
+
+def Transform2D {
+	pub fun Identity() -> Transform2D {
+		Transform2D{}
+	}
+
+	pub fun FromRotationOrigin(angleRad: F64, origin: Vector2) -> Transform2D {
+		let c = math.Cos(angleRad) as F32
+		let s = math.Sin(angleRad) as F32
+		Transform2D{ x: Vector2{ x: c; y: s }; y: Vector2{ x: -s; y: c }; origin: origin }
+	}
+
+	pub fun FromScaleOrigin(scale: Vector2, origin: Vector2) -> Transform2D {
+		Transform2D{
+			x: Vector2{ x: scale.x; y: 0.0 as F32 }
+			y: Vector2{ x: 0.0 as F32; y: scale.y }
+			origin: origin
+		}
+	}
+
+	pub fun Translated(self, offset: Vector2) -> Transform2D {
+		Transform2D{ x: self.x; y: self.y; origin: self.origin.Add(offset) }
+	}
+
+	/// Transforms vector `v` by the 2x2 basis only (ignoring translation).
+
+	pub fun BasisXform(self, v: Vector2) -> Vector2 {
+		Vector2{
+			x: self.x.x * v.x + self.y.x * v.y
+			y: self.x.y * v.x + self.y.y * v.y
+		}
+	}
+
+	/// Transforms point `v` by this affine matrix (`basis * v + origin`).
+
+	pub fun Xform(self, v: Vector2) -> Vector2 {
+		self.BasisXform(v).Add(self.origin)
+	}
+
+	/// Composes two 2D transforms (`self * other`).
+
+	pub fun Mul(self, other: Transform2D) -> Transform2D {
+		Transform2D{
+			x: self.BasisXform(other.x)
+			y: self.BasisXform(other.y)
+			origin: self.Xform(other.origin)
+		}
+	}
+
+	pub fun Determinant(self) -> F32 {
+		self.x.x * self.y.y - self.x.y * self.y.x
+	}
+}
+
+// --- StringName ---
+
+fun Fnv1aHash64(s: String) -> U64 {
+	var h: U64 = 14695981039346656037u64
+	var i: I64 = 0
+	for i < s.Len() {
+		h ^= s.ByteAt(i) as U64
+		h *= 1099511628211u64
+		i += 1
+	}
+	h
+}
+
+/// Interned-style Godot identifier with cached 64-bit hash (`StringName`).
+pub struct StringName {
+	pub value: String
+	pub hash: U64
+}
+
+def StringName {
+	pub fun New(name: String) -> StringName {
+		StringName{ value: name; hash: Fnv1aHash64(name) }
+	}
+
+	pub fun Empty() -> StringName {
+		StringName.New("")
+	}
+
+	pub fun IsEmpty(self) -> Bool {
+		self.value.Len() == 0
+	}
+
+	pub fun Equals(self, other: StringName) -> Bool {
+		self.hash == other.hash && self.value == other.value
+	}
+}
+
+def StringName: ToString {
+	pub fun ToString(self) -> String {
+		self.value
+	}
+}
+
+// --- Variant Tagged Union ---
+
+/// Idiomatic Lin tagged union representing Godot 4 `Variant` values.
+pub enum Variant {
+	Nil
+	Bool(Bool)
+	Int(I64)
+	Float(F64)
+	String(String)
+	Vector2(Vector2)
+	Vector3(Vector3)
+	Transform2D(Transform2D)
+	Color(Color)
+	StringName(StringName)
+	ObjectId(U64)
+	Array(List[Variant])
+}
+
+def Variant {
+	/// Returns the corresponding `GDExtensionVariantType` enum tag.
+	pub fun VariantType(self) -> GDExtensionVariantType {
+		match self {
+			.Nil => .Nil
+			.Bool(_) => .Bool
+			.Int(_) => .Int
+			.Float(_) => .Float
+			.String(_) => .String
+			.Vector2(_) => .Vector2
+			.Vector3(_) => .Vector3
+			.Transform2D(_) => .Transform2D
+			.Color(_) => .Color
+			.StringName(_) => .StringName
+			.ObjectId(_) => .Object
+			.Array(_) => .Array
+		}
+	}
+
+	pub fun IsNil(self) -> Bool {
+		match self {
+			.Nil => true
+			_ => false
+		}
+	}
+
+	pub fun AsBool(self) -> ?Bool {
+		match self {
+			.Bool(v) => .Some(v)
+			_ => .None
+		}
+	}
+
+	pub fun AsInt(self) -> ?I64 {
+		match self {
+			.Int(v) => .Some(v)
+			_ => .None
+		}
+	}
+
+	pub fun AsFloat(self) -> ?F64 {
+		match self {
+			.Float(v) => .Some(v)
+			.Int(v) => .Some(v as F64)
+			_ => .None
+		}
+	}
+
+	pub fun AsString(self) -> ?String {
+		match self {
+			.String(v) => .Some(v)
+			.StringName(sn) => .Some(sn.value)
+			_ => .None
+		}
+	}
+
+	pub fun AsVector2(self) -> ?Vector2 {
+		match self {
+			.Vector2(v) => .Some(v)
+			_ => .None
+		}
+	}
+
+	pub fun AsVector3(self) -> ?Vector3 {
+		match self {
+			.Vector3(v) => .Some(v)
+			_ => .None
+		}
+	}
+
+	pub fun AsTransform2D(self) -> ?Transform2D {
+		match self {
+			.Transform2D(v) => .Some(v)
+			_ => .None
+		}
+	}
+
+	pub fun AsColor(self) -> ?Color {
+		match self {
+			.Color(v) => .Some(v)
+			_ => .None
+		}
+	}
+
+	pub fun AsStringName(self) -> ?StringName {
+		match self {
+			.StringName(v) => .Some(v)
+			_ => .None
+		}
+	}
+
+	pub fun AsObjectId(self) -> ?U64 {
+		match self {
+			.ObjectId(v) => .Some(v)
+			_ => .None
+		}
+	}
+
+	pub fun AsArray(self) -> ?List[Variant] {
+		match self {
+			.Array(v) => .Some(v)
+			_ => .None
+		}
+	}
+}
+
+def Variant: ToString {
+	pub fun ToString(self) -> String {
+		match self {
+			.Nil => "null"
+			.Bool(v) => if v { "true" } else { "false" }
+			.Int(v) => I64ToString(v)
+			.Float(v) => v.ToString()
+			.String(v) => v
+			.Vector2(v) => v.ToString()
+			.Vector3(v) => v.ToString()
+			.Transform2D(t) => "Transform2D(" + t.x.ToString() + ", " + t.y.ToString() + ", " + t.origin.ToString() + ")"
+			.Color(c) => c.ToString()
+			.StringName(sn) => "&\"" + sn.value + "\""
+			.ObjectId(id) => "Object#" + id.ToString()
+			.Array(items) => {
+				let sb = StringBuilder.New()
+				sb.Append("[")
+				var i: I64 = 0
+				for item in items {
+					if i > 0 {
+						sb.Append(", ")
+					}
+					sb.Append(item.ToString())
+					i += 1
+				}
+				sb.Append("]")
+				sb.Build()
+			}
+		}
+	}
+}

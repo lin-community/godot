@@ -1,0 +1,186 @@
+//! High-level `std.gen` (`phase = "sem"`) runner for Godot 4 GDExtension bindings and `.gdextension` manifests.
+
+import std.fs
+import std.gen
+import std.os
+
+/// Generated Godot 4 GDExtension bundle containing Lin registration boilerplate, `.gdextension` manifest, and schema.
+pub struct GeneratedGodotBundle {
+	pub bindingsFileName: String
+	pub manifestFileName: String
+	pub bindingsLin: String
+	pub manifest: String
+	pub schema: GodotSchema
+}
+
+/// Generates Lin GDExtension bindings and `.gdextension` manifest from a parsed `GodotSchema`.
+pub fun GenerateFromSchema(schema: GodotSchema, opts: GeneratorOptions) -> GeneratedGodotBundle {
+	GeneratedGodotBundle{
+		bindingsFileName: opts.EffectiveBindingsFileName()
+		manifestFileName: opts.EffectiveManifestFileName()
+		bindingsLin: GenerateLinBindings(schema, opts)
+		manifest: GenerateGdExtensionManifest(opts)
+		schema: schema
+	}
+}
+
+/// Extracts a `GodotSchema` from a `std.gen.Snapshot` and generates bindings + `.gdextension` manifest.
+pub fun Generate(snap: gen.Snapshot, opts: GeneratorOptions) -> GeneratedGodotBundle {
+	let schema = ExtractSchema(snap, opts)
+	GenerateFromSchema(schema, opts)
+}
+
+/// Parses a `std.gen` semantic snapshot JSON string and generates bindings + `.gdextension` manifest.
+pub fun GenerateFromJson(snapshotJson: String, opts: GeneratorOptions) -> Result[GeneratedGodotBundle, String] {
+	match ExtractSchemaFromJson(snapshotJson, opts) {
+		.Ok(schema) => .Ok(GenerateFromSchema(schema, opts))
+		.Err(e) => .Err(e)
+	}
+}
+
+/// Parses Lin source directly and generates bindings + `.gdextension` manifest.
+pub fun GenerateFromSource(fileName: String, src: String, opts: GeneratorOptions) -> GeneratedGodotBundle {
+	let schema = ExtractSchemaFromSource(fileName, src, opts)
+	GenerateFromSchema(schema, opts)
+}
+
+/// Packages generated Lin bindings, `.gdextension` manifest, and source-mapped diagnostics into a `std.gen.GenOutput`.
+pub fun BuildGenOutput(snap: gen.Snapshot, opts: GeneratorOptions) -> gen.GenOutput {
+	let bundle = Generate(snap, opts)
+	var out = gen.GenOutput.New()
+	for d in bundle.schema.diagnostics {
+		if d.severity == "error" {
+			out.Error(d.file, d.line, d.message)
+		} else {
+			out.Warning(d.file, d.line, d.message)
+		}
+	}
+	out.AddFile(bundle.bindingsFileName, bundle.bindingsLin)
+	out.AddFile(bundle.manifestFileName, bundle.manifest)
+	out
+}
+
+/// Executes the Godot GDExtension generator against an explicit `std.gen.GenInput` context,
+/// writing generated files, cleaning stale files via `.lin_gen_manifest`, and emitting diagnostics.
+pub fun RunInput(inp: gen.GenInput, opts: GeneratorOptions) -> I64 {
+	let snap = match gen.ParseSnapshot(inp.snapshotJson) {
+		.Ok(s) => s
+		.Err(e) => {
+			var errOut = gen.GenOutput.New()
+			errOut.Error("lin.toml", 1, e)
+			return errOut.EmitTo(inp.outputDir, inp.diagOutPath)
+		}
+	}
+	let out = BuildGenOutput(snap, opts)
+	out.EmitTo(inp.outputDir, inp.diagOutPath)
+}
+
+struct GodotCliConfig {
+	opts: GeneratorOptions
+	customSnapPath: String
+	customOutDir: String
+}
+
+fun ApplyGodotEnvAndArgsOverrides(baseOpts: GeneratorOptions, args: List[String]) -> GodotCliConfig {
+	var opts = baseOpts
+	var customSnapPath = ""
+	var customOutDir = ""
+
+	let envEntry = os.Env("LIN_GODOT_ENTRY").Trim()
+	if envEntry.Len() > 0 {
+		opts.entrySymbol = envEntry
+	}
+	let envLib = os.Env("LIN_GODOT_LIB").Trim()
+	if envLib.Len() > 0 {
+		opts.libName = envLib
+	}
+	let envCompat = os.Env("LIN_GODOT_COMPAT").Trim()
+	if envCompat.Len() > 0 {
+		opts.compatibilityMinimum = envCompat
+	}
+	let envBin = os.Env("LIN_GODOT_BIN_DIR").Trim()
+	if envBin.Len() > 0 {
+		opts.binDir = envBin
+	}
+	let envBind = os.Env("LIN_GODOT_BINDINGS_OUT").Trim()
+	if envBind.Len() > 0 {
+		opts.bindingsOutFile = envBind
+	}
+	let envMan = os.Env("LIN_GODOT_MANIFEST_OUT").Trim()
+	if envMan.Len() > 0 {
+		opts.manifestOutFile = envMan
+	}
+	let envReload = os.Env("LIN_GODOT_RELOADABLE")
+	if envReload.Len() > 0 {
+		opts.reloadable = ParseBoolStr(envReload, opts.reloadable)
+	}
+
+	var i: I64 = 1
+	for i < args.Len() {
+		let a = args[i]
+		if a == "--entry-symbol" && i + 1 < args.Len() {
+			opts.entrySymbol = args[i + 1].Trim()
+			i += 2
+		} else if a == "--lib" && i + 1 < args.Len() {
+			opts.libName = args[i + 1].Trim()
+			i += 2
+		} else if a == "--compat" && i + 1 < args.Len() {
+			opts.compatibilityMinimum = args[i + 1].Trim()
+			i += 2
+		} else if a == "--bin-dir" && i + 1 < args.Len() {
+			opts.binDir = args[i + 1].Trim()
+			i += 2
+		} else if a == "--bindings-out" && i + 1 < args.Len() {
+			opts.bindingsOutFile = args[i + 1].Trim()
+			i += 2
+		} else if a == "--manifest-out" && i + 1 < args.Len() {
+			opts.manifestOutFile = args[i + 1].Trim()
+			i += 2
+		} else if a == "--snapshot" && i + 1 < args.Len() {
+			customSnapPath = args[i + 1].Trim()
+			i += 2
+		} else if a == "--out-dir" && i + 1 < args.Len() {
+			customOutDir = args[i + 1].Trim()
+			i += 2
+		} else if a == "--no-reloadable" {
+			opts.reloadable = false
+			i += 1
+		} else if a == "--no-banner" {
+			opts.emitBanner = false
+			i += 1
+		} else {
+			i += 1
+		}
+	}
+
+	GodotCliConfig{
+		opts: opts
+		customSnapPath: customSnapPath
+		customOutDir: customOutDir
+	}
+}
+
+/// Entrypoint helper for `lin.toml` `[[generators]]` (`phase = "sem"`) with custom default `GeneratorOptions`.
+/// Honors `LIN_GEN_*` compiler variables, `LIN_GODOT_*` overrides, and standalone CLI flags.
+pub fun RunCliWithOptions(defaultOpts: GeneratorOptions) -> I64 {
+	var inp = gen.ReadInput()
+	let cfg = ApplyGodotEnvAndArgsOverrides(defaultOpts, os.Args())
+	if cfg.customOutDir.Len() > 0 {
+		inp.outputDir = cfg.customOutDir
+	}
+	if inp.snapshotJson.Len() == 0 && cfg.customSnapPath.Len() > 0 {
+		inp.snapshotPath = cfg.customSnapPath
+		inp.snapshotJson = fs.ReadText(cfg.customSnapPath).Ok() ?? ""
+	}
+	RunInput(inp, cfg.opts)
+}
+
+/// Standard `pub fun Main() -> I64 { godot.RunCli() }` entrypoint for `lin.toml` `[[generators]]`.
+pub fun RunCli() -> I64 {
+	RunCliWithOptions(GeneratorOptions.Default())
+}
+
+/// Alias for `RunCli()` matching `lin-community` `std.gen` generator conventions.
+pub fun RunGenerator() -> I64 {
+	RunCli()
+}

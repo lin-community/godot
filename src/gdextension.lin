@@ -1,0 +1,677 @@
+//! Godot 4.2/4.3/4.4 GDExtension C ABI constants, `@ReprC` structs, interface helper, and headless-testable `ExtensionRegistry`.
+
+import std.ffi
+
+// --- GDExtension Initialization Levels ---
+
+pub const GDEXTENSION_INITIALIZATION_CORE: I32 = 0 as I32
+pub const GDEXTENSION_INITIALIZATION_SERVERS: I32 = 1 as I32
+pub const GDEXTENSION_INITIALIZATION_SCENE: I32 = 2 as I32
+pub const GDEXTENSION_INITIALIZATION_EDITOR: I32 = 3 as I32
+pub const GDEXTENSION_MAX_INITIALIZATION_LEVEL: I32 = 4 as I32
+
+/// Typed Godot 4 GDExtension initialization stage (`GDExtensionInitializationLevel`).
+pub enum GDExtensionInitializationLevel {
+	Core
+	Servers
+	Scene
+	Editor
+}
+
+def GDExtensionInitializationLevel {
+	pub fun ToCode(self) -> I32 {
+		match self {
+			.Core => GDEXTENSION_INITIALIZATION_CORE
+			.Servers => GDEXTENSION_INITIALIZATION_SERVERS
+			.Scene => GDEXTENSION_INITIALIZATION_SCENE
+			.Editor => GDEXTENSION_INITIALIZATION_EDITOR
+		}
+	}
+
+	pub fun FromCode(code: I32) -> ?GDExtensionInitializationLevel {
+		if code == GDEXTENSION_INITIALIZATION_CORE { return .Some(.Core) }
+		if code == GDEXTENSION_INITIALIZATION_SERVERS { return .Some(.Servers) }
+		if code == GDEXTENSION_INITIALIZATION_SCENE { return .Some(.Scene) }
+		if code == GDEXTENSION_INITIALIZATION_EDITOR { return .Some(.Editor) }
+		.None
+	}
+}
+
+def GDExtensionInitializationLevel: ToString {
+	pub fun ToString(self) -> String {
+		match self {
+			.Core => "CORE"
+			.Servers => "SERVERS"
+			.Scene => "SCENE"
+			.Editor => "EDITOR"
+		}
+	}
+}
+
+// --- GDExtensionVariantType (0..38, Godot 4.2-4.4) ---
+
+/// Canonical Godot 4 `GDExtensionVariantType` enum covering `Nil` (0) through `PackedColorArray` (37) / `PackedVector4Array` (38).
+pub enum GDExtensionVariantType {
+	Nil
+	Bool
+	Int
+	Float
+	String
+	Vector2
+	Vector2i
+	Rect2
+	Rect2i
+	Vector3
+	Vector3i
+	Transform2D
+	Vector4
+	Vector4i
+	Plane
+	Quaternion
+	Aabb
+	Basis
+	Transform3D
+	Projection
+	Color
+	StringName
+	NodePath
+	Rid
+	Object
+	Callable
+	Signal
+	Dictionary
+	Array
+	PackedByteArray
+	PackedInt32Array
+	PackedInt64Array
+	PackedFloat32Array
+	PackedFloat64Array
+	PackedStringArray
+	PackedVector2Array
+	PackedVector3Array
+	PackedColorArray
+	PackedVector4Array
+}
+
+def GDExtensionVariantType {
+	/// Returns the exact integer code matching `GDExtensionVariantType` in `gdextension_interface.h`.
+	pub fun ToCode(self) -> I32 {
+		match self {
+			.Nil => 0 as I32
+			.Bool => 1 as I32
+			.Int => 2 as I32
+			.Float => 3 as I32
+			.String => 4 as I32
+			.Vector2 => 5 as I32
+			.Vector2i => 6 as I32
+			.Rect2 => 7 as I32
+			.Rect2i => 8 as I32
+			.Vector3 => 9 as I32
+			.Vector3i => 10 as I32
+			.Transform2D => 11 as I32
+			.Vector4 => 12 as I32
+			.Vector4i => 13 as I32
+			.Plane => 14 as I32
+			.Quaternion => 15 as I32
+			.Aabb => 16 as I32
+			.Basis => 17 as I32
+			.Transform3D => 18 as I32
+			.Projection => 19 as I32
+			.Color => 20 as I32
+			.StringName => 21 as I32
+			.NodePath => 22 as I32
+			.Rid => 23 as I32
+			.Object => 24 as I32
+			.Callable => 25 as I32
+			.Signal => 26 as I32
+			.Dictionary => 27 as I32
+			.Array => 28 as I32
+			.PackedByteArray => 29 as I32
+			.PackedInt32Array => 30 as I32
+			.PackedInt64Array => 31 as I32
+			.PackedFloat32Array => 32 as I32
+			.PackedFloat64Array => 33 as I32
+			.PackedStringArray => 34 as I32
+			.PackedVector2Array => 35 as I32
+			.PackedVector3Array => 36 as I32
+			.PackedColorArray => 37 as I32
+			.PackedVector4Array => 38 as I32
+		}
+	}
+
+	/// Maps a Godot `GDExtensionVariantType` integer back to the Lin enum.
+
+	pub fun FromCode(code: I32) -> ?GDExtensionVariantType {
+		match code {
+			0 => .Some(.Nil)
+			1 => .Some(.Bool)
+			2 => .Some(.Int)
+			3 => .Some(.Float)
+			4 => .Some(.String)
+			5 => .Some(.Vector2)
+			6 => .Some(.Vector2i)
+			7 => .Some(.Rect2)
+			8 => .Some(.Rect2i)
+			9 => .Some(.Vector3)
+			10 => .Some(.Vector3i)
+			11 => .Some(.Transform2D)
+			12 => .Some(.Vector4)
+			13 => .Some(.Vector4i)
+			14 => .Some(.Plane)
+			15 => .Some(.Quaternion)
+			16 => .Some(.Aabb)
+			17 => .Some(.Basis)
+			18 => .Some(.Transform3D)
+			19 => .Some(.Projection)
+			20 => .Some(.Color)
+			21 => .Some(.StringName)
+			22 => .Some(.NodePath)
+			23 => .Some(.Rid)
+			24 => .Some(.Object)
+			25 => .Some(.Callable)
+			26 => .Some(.Signal)
+			27 => .Some(.Dictionary)
+			28 => .Some(.Array)
+			29 => .Some(.PackedByteArray)
+			30 => .Some(.PackedInt32Array)
+			31 => .Some(.PackedInt64Array)
+			32 => .Some(.PackedFloat32Array)
+			33 => .Some(.PackedFloat64Array)
+			34 => .Some(.PackedStringArray)
+			35 => .Some(.PackedVector2Array)
+			36 => .Some(.PackedVector3Array)
+			37 => .Some(.PackedColorArray)
+			38 => .Some(.PackedVector4Array)
+			_ => .None
+		}
+	}
+
+	/// Returns the Lin enum variant literal name (e.g. `".Int"`, `".Vector2"`) for codegen.
+
+	pub fun ToLinVariantExpr(self) -> String {
+		"." + self.ToString()
+	}
+}
+
+def GDExtensionVariantType: ToString {
+	pub fun ToString(self) -> String {
+		match self {
+			.Nil => "Nil"
+			.Bool => "Bool"
+			.Int => "Int"
+			.Float => "Float"
+			.String => "String"
+			.Vector2 => "Vector2"
+			.Vector2i => "Vector2i"
+			.Rect2 => "Rect2"
+			.Rect2i => "Rect2i"
+			.Vector3 => "Vector3"
+			.Vector3i => "Vector3i"
+			.Transform2D => "Transform2D"
+			.Vector4 => "Vector4"
+			.Vector4i => "Vector4i"
+			.Plane => "Plane"
+			.Quaternion => "Quaternion"
+			.Aabb => "Aabb"
+			.Basis => "Basis"
+			.Transform3D => "Transform3D"
+			.Projection => "Projection"
+			.Color => "Color"
+			.StringName => "StringName"
+			.NodePath => "NodePath"
+			.Rid => "Rid"
+			.Object => "Object"
+			.Callable => "Callable"
+			.Signal => "Signal"
+			.Dictionary => "Dictionary"
+			.Array => "Array"
+			.PackedByteArray => "PackedByteArray"
+			.PackedInt32Array => "PackedInt32Array"
+			.PackedInt64Array => "PackedInt64Array"
+			.PackedFloat32Array => "PackedFloat32Array"
+			.PackedFloat64Array => "PackedFloat64Array"
+			.PackedStringArray => "PackedStringArray"
+			.PackedVector2Array => "PackedVector2Array"
+			.PackedVector3Array => "PackedVector3Array"
+			.PackedColorArray => "PackedColorArray"
+			.PackedVector4Array => "PackedVector4Array"
+		}
+	}
+}
+
+// --- GDExtension Call Error, Method Flags, Property Usage/Hints ---
+
+pub const GDEXTENSION_CALL_OK: I32 = 0 as I32
+pub const GDEXTENSION_CALL_ERROR_INVALID_METHOD: I32 = 1 as I32
+pub const GDEXTENSION_CALL_ERROR_INVALID_ARGUMENT: I32 = 2 as I32
+pub const GDEXTENSION_CALL_ERROR_TOO_MANY_ARGUMENTS: I32 = 3 as I32
+pub const GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS: I32 = 4 as I32
+pub const GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL: I32 = 5 as I32
+pub const GDEXTENSION_CALL_ERROR_METHOD_NOT_CONST: I32 = 6 as I32
+
+pub const GDEXTENSION_METHOD_FLAG_NORMAL: U32 = 1u32
+pub const GDEXTENSION_METHOD_FLAG_EDITOR: U32 = 2u32
+pub const GDEXTENSION_METHOD_FLAG_CONST: U32 = 4u32
+pub const GDEXTENSION_METHOD_FLAG_VIRTUAL: U32 = 8u32
+pub const GDEXTENSION_METHOD_FLAG_VARARG: U32 = 16u32
+pub const GDEXTENSION_METHOD_FLAG_STATIC: U32 = 32u32
+
+pub const GDEXTENSION_PROPERTY_HINT_NONE: U32 = 0u32
+pub const GDEXTENSION_PROPERTY_HINT_RANGE: U32 = 1u32
+pub const GDEXTENSION_PROPERTY_HINT_ENUM: U32 = 2u32
+pub const GDEXTENSION_PROPERTY_HINT_FILE: U32 = 13u32
+pub const GDEXTENSION_PROPERTY_HINT_RESOURCE_TYPE: U32 = 17u32
+
+pub const GDEXTENSION_PROPERTY_USAGE_NONE: U32 = 0u32
+pub const GDEXTENSION_PROPERTY_USAGE_STORAGE: U32 = 2u32
+pub const GDEXTENSION_PROPERTY_USAGE_EDITOR: U32 = 4u32
+pub const GDEXTENSION_PROPERTY_USAGE_DEFAULT: U32 = 6u32
+
+// --- Exact Godot 4.2/4.3/4.4 `@ReprC` C ABI Structs ---
+
+/// C ABI layout matching `GDExtensionInitialization` in `gdextension_interface.h`.
+@ReprC
+pub struct GDExtensionInitialization {
+	pub minimumInitializationLevel: I32 = GDEXTENSION_INITIALIZATION_SCENE
+	pub userdata: ?*ffi.CVoid = .None
+	pub initialize: ?ffi.CFunc[(?*ffi.CVoid, I32) -> Unit] = .None
+	pub deinitialize: ?ffi.CFunc[(?*ffi.CVoid, I32) -> Unit] = .None
+}
+
+/// C ABI layout matching `GDExtensionCallError` in `gdextension_interface.h`.
+@ReprC
+pub struct GDExtensionCallError {
+	pub error: I32 = GDEXTENSION_CALL_OK
+	pub argument: I32 = 0 as I32
+	pub expected: I32 = 0 as I32
+}
+
+/// C ABI layout matching `GDExtensionPropertyInfo` in `gdextension_interface.h`.
+@ReprC
+pub struct GDExtensionPropertyInfo {
+	pub typ: I32 = 0 as I32
+	pub name: ?*ffi.CVoid = .None
+	pub className: ?*ffi.CVoid = .None
+	pub hint: U32 = GDEXTENSION_PROPERTY_HINT_NONE
+	pub hintString: ?*ffi.CVoid = .None
+	pub usage: U32 = GDEXTENSION_PROPERTY_USAGE_DEFAULT
+}
+
+/// C ABI layout matching `GDExtensionClassMethodInfo` in `gdextension_interface.h`.
+@ReprC
+pub struct GDExtensionClassMethodInfo {
+	pub name: ?*ffi.CVoid = .None
+	pub methodUserdata: ?*ffi.CVoid = .None
+	pub callFunc: ?*ffi.CVoid = .None
+	pub ptrcallFunc: ?*ffi.CVoid = .None
+	pub methodFlags: U32 = GDEXTENSION_METHOD_FLAG_NORMAL
+	pub hasReturnValue: U8 = 0u8
+	pub returnValueInfo: ?*GDExtensionPropertyInfo = .None
+	pub returnValueMetadata: I32 = 0 as I32
+	pub argumentCount: U32 = 0u32
+	pub argumentsInfo: ?*GDExtensionPropertyInfo = .None
+	pub argumentsMetadata: ?*I32 = .None
+	pub defaultArgumentCount: U32 = 0u32
+	pub defaultArguments: ?*ffi.CVoid = .None
+}
+
+/// C ABI layout matching `GDExtensionClassCreationInfo2` in Godot 4.2/4.3/4.4 `gdextension_interface.h`.
+@ReprC
+pub struct GDExtensionClassCreationInfo2 {
+	pub isVirtual: U8 = 0u8
+	pub isAbstract: U8 = 0u8
+	pub isExposed: U8 = 1u8
+	pub setFunc: ?*ffi.CVoid = .None
+	pub getFunc: ?*ffi.CVoid = .None
+	pub getPropertyListFunc: ?*ffi.CVoid = .None
+	pub freePropertyListFunc: ?*ffi.CVoid = .None
+	pub propertyCanRevertFunc: ?*ffi.CVoid = .None
+	pub propertyGetRevertFunc: ?*ffi.CVoid = .None
+	pub validatePropertyFunc: ?*ffi.CVoid = .None
+	pub notificationFunc: ?*ffi.CVoid = .None
+	pub toStringFunc: ?*ffi.CVoid = .None
+	pub referenceFunc: ?*ffi.CVoid = .None
+	pub unreferenceFunc: ?*ffi.CVoid = .None
+	pub createInstanceFunc: ?*ffi.CVoid = .None
+	pub freeInstanceFunc: ?*ffi.CVoid = .None
+	pub recreateInstanceFunc: ?*ffi.CVoid = .None
+	pub getVirtualFunc: ?*ffi.CVoid = .None
+	pub getVirtualCallDataFunc: ?*ffi.CVoid = .None
+	pub callVirtualWithDataFunc: ?*ffi.CVoid = .None
+	pub getRidFunc: ?*ffi.CVoid = .None
+	pub classUserdata: ?*ffi.CVoid = .None
+}
+
+/// Wrapper over Godot's `GDExtensionInterfaceGetProcAddress` callback and `GDExtensionClassLibraryPtr`.
+pub struct GDExtensionInterface {
+	pub getProcAddress: ?ffi.CFunc[(*U8) -> ?*ffi.CVoid]
+	pub library: ?*ffi.CVoid
+}
+
+def GDExtensionInterface {
+	pub fun New(getProcAddress: ?ffi.CFunc[(*U8) -> ?*ffi.CVoid], library: ?*ffi.CVoid) -> GDExtensionInterface {
+		GDExtensionInterface{ getProcAddress: getProcAddress; library: library }
+	}
+
+	/// Resolves a Godot GDExtension C interface function pointer by name.
+
+	pub fun Proc(self, name: String) -> ?*ffi.CVoid {
+		let cb = match self.getProcAddress {
+			.Some(f) => f
+			.None => return .None
+		}
+		let cname = unsafe ffi.ToCString(name)
+		defer {
+			unsafe ffi.Free(cname as *ffi.CVoid)
+		}
+		unsafe cb(cname)
+	}
+
+	/// Returns `true` if the Godot host exposes the requested GDExtension interface symbol.
+
+	pub fun HasProc(self, name: String) -> Bool {
+		self.Proc(name) != .None
+	}
+}
+
+/// Populates a `GDExtensionInitialization` out-struct inside an `@Export` GDExtension entry symbol.
+/// Returns `1u8` (`GDExtensionBool` true) on success.
+pub fun PopulateInitialization(init: *GDExtensionInitialization, minLevel: GDExtensionInitializationLevel, initialize: ?ffi.CFunc[(?*ffi.CVoid, I32) -> Unit], deinitialize: ?ffi.CFunc[(?*ffi.CVoid, I32) -> Unit]) -> U8 {
+	unsafe {
+		init.minimumInitializationLevel = minLevel.ToCode()
+		init.userdata = .None
+		init.initialize = initialize
+		init.deinitialize = deinitialize
+	}
+	1u8
+}
+
+// --- Headless-Testable ExtensionRegistry ---
+
+/// Metadata for a registered GDExtension class method.
+pub struct RegisteredMethod {
+	pub name: String
+	pub paramTypes: List[GDExtensionVariantType]
+	pub returnType: GDExtensionVariantType
+	pub flags: U32
+}
+
+def RegisteredMethod {
+	pub fun New(name: String, paramTypes: List[GDExtensionVariantType], returnType: GDExtensionVariantType) -> RegisteredMethod {
+		RegisteredMethod{
+			name: name
+			paramTypes: paramTypes
+			returnType: returnType
+			flags: GDEXTENSION_METHOD_FLAG_NORMAL
+		}
+	}
+}
+
+/// Metadata for a registered GDExtension exported property.
+pub struct RegisteredProperty {
+	pub name: String
+	pub typ: GDExtensionVariantType
+	pub getter: String
+	pub setter: String
+	pub hint: U32
+	pub hintString: String
+	pub usage: U32
+}
+
+def RegisteredProperty {
+	pub fun New(name: String, typ: GDExtensionVariantType, getter: String, setter: String) -> RegisteredProperty {
+		RegisteredProperty{
+			name: name
+			typ: typ
+			getter: getter
+			setter: setter
+			hint: GDEXTENSION_PROPERTY_HINT_NONE
+			hintString: ""
+			usage: GDEXTENSION_PROPERTY_USAGE_DEFAULT
+		}
+	}
+
+	pub fun WithHint(self, hint: U32, hintString: String) -> RegisteredProperty {
+		var next = self
+		next.hint = hint
+		next.hintString = hintString
+		next
+	}
+}
+
+/// Metadata for a registered GDExtension signal.
+pub struct RegisteredSignal {
+	pub name: String
+	pub paramNames: List[String]
+	pub paramTypes: List[GDExtensionVariantType]
+}
+
+def RegisteredSignal {
+	pub fun New(name: String, paramNames: List[String], paramTypes: List[GDExtensionVariantType]) -> RegisteredSignal {
+		RegisteredSignal{ name: name; paramNames: paramNames; paramTypes: paramTypes }
+	}
+}
+
+/// Metadata for a registered GDExtension class and all of its bound members.
+pub struct RegisteredClass {
+	pub name: String
+	pub baseClass: String
+	pub isTool: Bool
+	pub methods: List[RegisteredMethod]
+	pub properties: List[RegisteredProperty]
+	pub signals: List[RegisteredSignal]
+}
+
+/// Lifecycle callback entry executed during `InitializeLevel` / `DeinitializeLevel`.
+pub struct LifecycleHook {
+	pub level: GDExtensionInitializationLevel
+	pub name: String
+	pub onInit: ?(() -> Unit)
+	pub onDeinit: ?(() -> Unit)
+}
+
+/// Headless-testable runtime registry for Godot 4 GDExtension classes, methods, properties, signals, and lifecycle stages.
+pub struct ExtensionRegistry {
+	pub entrySymbol: String
+	pub classes: List[RegisteredClass]
+	pub hooks: List[LifecycleHook]
+	pub initializedLevels: List[GDExtensionInitializationLevel]
+	pub lifecycleLog: List[String]
+}
+
+def ExtensionRegistry {
+	/// Creates a new empty `ExtensionRegistry` bound to `entrySymbol`.
+	pub fun New(entrySymbol: String) -> ExtensionRegistry {
+		ExtensionRegistry{
+			entrySymbol: entrySymbol
+			classes: []
+			hooks: []
+			initializedLevels: []
+			lifecycleLog: []
+		}
+	}
+
+	/// Registers a GDExtension class inheriting from `baseClass`.
+
+	pub fun RegisterClass(var self, name: String, baseClass: String) -> Unit ! String {
+		self.RegisterClassWithOptions(name, baseClass, false)
+	}
+
+	/// Registers a GDExtension class with explicit `isTool` flag.
+
+	pub fun RegisterClassWithOptions(var self, name: String, baseClass: String, isTool: Bool) -> Unit ! String {
+		if name.Len() == 0 { return .Err("class name must not be empty") }
+		if baseClass.Len() == 0 { return .Err("base class name must not be empty") }
+		for c in self.classes {
+			if c.name == name { return .Err("duplicate Godot class registration: " + name) }
+		}
+		self.classes.Push(RegisteredClass{
+			name: name
+			baseClass: baseClass
+			isTool: isTool
+			methods: []
+			properties: []
+			signals: []
+		})
+		.Ok(.())
+	}
+
+	/// Registers a method on an already-registered class `className`.
+
+	pub fun RegisterMethod(var self, className: String, method: RegisteredMethod) -> Unit ! String {
+		if method.name.Len() == 0 { return .Err("method name must not be empty") }
+		var i: I64 = 0
+		for i < self.classes.Len() {
+			if self.classes[i].name == className {
+				for existing in self.classes[i].methods {
+					if existing.name == method.name {
+						return .Err("duplicate method \"" + method.name + "\" on class \"" + className + "\"")
+					}
+				}
+				self.classes[i].methods.Push(method)
+				return .Ok(.())
+			}
+			i += 1
+		}
+		.Err("unknown Godot class: " + className)
+	}
+
+	/// Registers a property on an already-registered class `className`.
+
+	pub fun RegisterProperty(var self, className: String, prop: RegisteredProperty) -> Unit ! String {
+		if prop.name.Len() == 0 { return .Err("property name must not be empty") }
+		var i: I64 = 0
+		for i < self.classes.Len() {
+			if self.classes[i].name == className {
+				for existing in self.classes[i].properties {
+					if existing.name == prop.name {
+						return .Err("duplicate property \"" + prop.name + "\" on class \"" + className + "\"")
+					}
+				}
+				self.classes[i].properties.Push(prop)
+				return .Ok(.())
+			}
+			i += 1
+		}
+		.Err("unknown Godot class: " + className)
+	}
+
+	/// Registers a signal on an already-registered class `className`.
+
+	pub fun RegisterSignal(var self, className: String, sig: RegisteredSignal) -> Unit ! String {
+		if sig.name.Len() == 0 { return .Err("signal name must not be empty") }
+		if sig.paramNames.Len() != sig.paramTypes.Len() {
+			return .Err("signal parameter names and types length mismatch on \"" + sig.name + "\"")
+		}
+		var i: I64 = 0
+		for i < self.classes.Len() {
+			if self.classes[i].name == className {
+				for existing in self.classes[i].signals {
+					if existing.name == sig.name {
+						return .Err("duplicate signal \"" + sig.name + "\" on class \"" + className + "\"")
+					}
+				}
+				self.classes[i].signals.Push(sig)
+				return .Ok(.())
+			}
+			i += 1
+		}
+		.Err("unknown Godot class: " + className)
+	}
+
+	/// Registers `onInit` and `onDeinit` lifecycle hooks for `level`.
+
+	pub fun OnLevel(var self, level: GDExtensionInitializationLevel, name: String, onInit: ?(() -> Unit), onDeinit: ?(() -> Unit)) {
+		self.hooks.Push(LifecycleHook{
+			level: level
+			name: name
+			onInit: onInit
+			onDeinit: onDeinit
+		})
+	}
+
+	/// Runs all `onInit` hooks registered for `level` in registration order.
+
+	pub fun InitializeLevel(var self, level: GDExtensionInitializationLevel) {
+		self.initializedLevels.Push(level)
+		for hook in self.hooks {
+			if hook.level == level {
+				self.lifecycleLog.Push("init:" + level.ToString() + ":" + hook.name)
+				if let .Some(cb) = hook.onInit {
+					cb()
+				}
+			}
+		}
+	}
+
+	/// Runs all `onDeinit` hooks registered for `level` in reverse registration order.
+
+	pub fun DeinitializeLevel(var self, level: GDExtensionInitializationLevel) {
+		var i = self.hooks.Len() - 1
+		for i >= 0 {
+			let hook = self.hooks[i]
+			if hook.level == level {
+				self.lifecycleLog.Push("deinit:" + level.ToString() + ":" + hook.name)
+				if let .Some(cb) = hook.onDeinit {
+					cb()
+				}
+			}
+			i -= 1
+		}
+	}
+
+	/// Runs initialization through all 4 Godot stages (`Core -> Servers -> Scene -> Editor`).
+
+	pub fun InitializeAll(var self) {
+		self.InitializeLevel(.Core)
+		self.InitializeLevel(.Servers)
+		self.InitializeLevel(.Scene)
+		self.InitializeLevel(.Editor)
+	}
+
+	/// Runs teardown in reverse Godot stage order (`Editor -> Scene -> Servers -> Core`).
+
+	pub fun DeinitializeAll(var self) {
+		self.DeinitializeLevel(.Editor)
+		self.DeinitializeLevel(.Scene)
+		self.DeinitializeLevel(.Servers)
+		self.DeinitializeLevel(.Core)
+	}
+
+	/// Finds a registered class by name.
+
+	pub fun FindClass(self, name: String) -> ?RegisteredClass {
+		for c in self.classes {
+			if c.name == name { return .Some(c) }
+		}
+		.None
+	}
+
+	pub fun ClassCount(self) -> I64 {
+		self.classes.Len()
+	}
+
+	pub fun TotalMethods(self) -> I64 {
+		var n: I64 = 0
+		for c in self.classes {
+			n += c.methods.Len()
+		}
+		n
+	}
+
+	pub fun TotalProperties(self) -> I64 {
+		var n: I64 = 0
+		for c in self.classes {
+			n += c.properties.Len()
+		}
+		n
+	}
+
+	pub fun TotalSignals(self) -> I64 {
+		var n: I64 = 0
+		for c in self.classes {
+			n += c.signals.Len()
+		}
+		n
+	}
+}
