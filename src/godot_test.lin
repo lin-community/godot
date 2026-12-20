@@ -604,3 +604,74 @@ fun TestEndToEndStdGenAndGeneratedLinCompilesCleanly(t: ^testing.Test) {
 	let verifyCmd = QuoteShellArg(linBin) + " check --deny-warnings " + QuoteShellArg(verifyDir)
 	t.Equal(os.RunCmd(verifyCmd), 0, "generated godot_bindings.gen.lin must compile cleanly under lin check --deny-warnings")
 }
+
+@Test
+fun TestCodegenGoldenDeterminismAndConversionTable(t: ^testing.Test) {
+	// GO-1: deterministic golden output regardless of declaration order
+	let srcA = """
+		@GodotClass(base = "Node2D")
+		pub struct Alpha {
+			@GodotExport
+			pub zeta: I64
+		}
+
+		@GodotClass(base = "Node")
+		pub struct Beta {
+			@GodotExport
+			pub alpha: Bool
+		}
+
+		@GodotMethod(owner = "Alpha")
+		pub fun Second() -> Unit {}
+
+		@GodotMethod(owner = "Alpha")
+		pub fun First() -> Unit {}
+		"""
+	let bundleA = GenerateFromSource("src/a.lin", srcA, GeneratorOptions.Default())
+	t.Assert(!bundleA.schema.HasErrors())
+	let codeA = bundleA.bindingsLin
+	let manifestA = bundleA.manifest
+
+	// Reordering class/method declarations must yield identical bindings & manifest bytes
+	let srcB = """
+		@GodotClass(base = "Node")
+		pub struct Beta {
+			@GodotExport
+			pub alpha: Bool
+		}
+
+		@GodotClass(base = "Node2D")
+		pub struct Alpha {
+			@GodotExport
+			pub zeta: I64
+		}
+
+		@GodotMethod(owner = "Alpha")
+		pub fun First() -> Unit {}
+
+		@GodotMethod(owner = "Alpha")
+		pub fun Second() -> Unit {}
+		"""
+	let bundleB = GenerateFromSource("src/b.lin", srcB, GeneratorOptions.Default())
+	t.Assert(!bundleB.schema.HasErrors())
+	t.Equal(codeA, bundleB.bindingsLin)
+	t.Equal(manifestA, bundleB.manifest)
+
+	// AppendLinStringLiteral escaping golden
+	let sb = StringBuilder.New()
+	AppendLinStringLiteral(sb, "a\"b\\c\nd")
+	t.Equal(sb.Build(), "\"a\\\"b\\\\c\\nd\"")
+
+	// Table-driven Lin -> Variant conversion golden
+	let table = VariantConversionTable()
+	t.Assert(table.Len() >= 25)
+	t.Assert(VariantTypeFromLinTable("F64") == .Some(.Float))
+	t.Assert(VariantTypeFromLinTable("U32") == .Some(.Int))
+	t.Assert(VariantTypeFromLinTable("StringName") == .Some(.StringName))
+	t.Assert(VariantTypeFromLinTable("NodePath") == .Some(.NodePath))
+	t.Assert(VariantTypeFromLinTable("Unknown") == .None)
+	t.Assert(LinTypeToVariantType("List[U8]") == .Some(.PackedByteArray))
+	t.Assert(LinTypeToVariantType("^Player") == .Some(.Object))
+	t.Assert(LinTypeToVariantType("godot.Vector2") == .Some(.Vector2))
+	t.Assert(LinTypeToVariantType("Unit") == .Some(.Nil))
+}

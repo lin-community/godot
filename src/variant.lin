@@ -81,7 +81,13 @@ def Vector2 {
 
 def Vector2: ToString {
 	pub fun ToString(self) -> String {
-		"Vector2(" + (self.x as F64).ToString() + ", " + (self.y as F64).ToString() + ")"
+		let sb = StringBuilder.New()
+		sb.Append("Vector2(")
+		sb.Append((self.x as F64).ToString())
+		sb.Append(", ")
+		sb.Append((self.y as F64).ToString())
+		sb.AppendByte(b')')
+		sb.Build()
 	}
 }
 
@@ -173,7 +179,15 @@ def Vector3 {
 
 def Vector3: ToString {
 	pub fun ToString(self) -> String {
-		"Vector3(" + (self.x as F64).ToString() + ", " + (self.y as F64).ToString() + ", " + (self.z as F64).ToString() + ")"
+		let sb = StringBuilder.New()
+		sb.Append("Vector3(")
+		sb.Append((self.x as F64).ToString())
+		sb.Append(", ")
+		sb.Append((self.y as F64).ToString())
+		sb.Append(", ")
+		sb.Append((self.z as F64).ToString())
+		sb.AppendByte(b')')
+		sb.Build()
 	}
 }
 
@@ -207,6 +221,14 @@ fun ByteToHexLower(b: U8) -> String {
 	sb.AppendByte(digits.ByteAt(v >> 4 & 15))
 	sb.AppendByte(digits.ByteAt(v & 15))
 	sb.Build()
+}
+
+/// Appends a byte as two lowercase hex digits into `sb` without intermediate allocations.
+fun AppendHexByteLower(sb: StringBuilder, b: U8) {
+	let digits = "0123456789abcdef"
+	let v = b as I64
+	sb.AppendByte(digits.ByteAt(v >> 4 & 15))
+	sb.AppendByte(digits.ByteAt(v & 15))
 }
 
 def Color {
@@ -264,13 +286,29 @@ def Color {
 	/// Formats this color as `#rrggbbaa`.
 
 	pub fun ToHex(self) -> String {
-		"#" + ByteToHexLower(ClampUnitByte(self.r)) + ByteToHexLower(ClampUnitByte(self.g)) + ByteToHexLower(ClampUnitByte(self.b)) + ByteToHexLower(ClampUnitByte(self.a))
+		let sb = StringBuilder.New()
+		sb.AppendByte(b'#')
+		AppendHexByteLower(sb, ClampUnitByte(self.r))
+		AppendHexByteLower(sb, ClampUnitByte(self.g))
+		AppendHexByteLower(sb, ClampUnitByte(self.b))
+		AppendHexByteLower(sb, ClampUnitByte(self.a))
+		sb.Build()
 	}
 }
 
 def Color: ToString {
 	pub fun ToString(self) -> String {
-		"Color(" + (self.r as F64).ToString() + ", " + (self.g as F64).ToString() + ", " + (self.b as F64).ToString() + ", " + (self.a as F64).ToString() + ")"
+		let sb = StringBuilder.New()
+		sb.Append("Color(")
+		sb.Append((self.r as F64).ToString())
+		sb.Append(", ")
+		sb.Append((self.g as F64).ToString())
+		sb.Append(", ")
+		sb.Append((self.b as F64).ToString())
+		sb.Append(", ")
+		sb.Append((self.a as F64).ToString())
+		sb.AppendByte(b')')
+		sb.Build()
 	}
 }
 
@@ -378,6 +416,34 @@ def StringName: ToString {
 	pub fun ToString(self) -> String {
 		self.value
 	}
+}
+
+// --- Table-Driven Lin -> Godot Variant Conversion ---
+
+/// Table entry mapping a Lin type name to its Godot `GDExtensionVariantType`.
+pub struct VariantConversion {
+	pub linType: String
+	pub variantType: GDExtensionVariantType
+}
+
+def VariantConversion {
+	/// Creates a new conversion table entry.
+	pub fun New(linType: String, variantType: GDExtensionVariantType) -> VariantConversion {
+		VariantConversion{ linType: linType; variantType: variantType }
+	}
+}
+
+/// Canonical conversion table from Lin scalar/identity types to Godot `GDExtensionVariantType`.
+pub fun VariantConversionTable() -> List[VariantConversion] {
+	[VariantConversion.New("Unit", .Nil), VariantConversion.New("Void", .Nil), VariantConversion.New("Nil", .Nil), VariantConversion.New("Bool", .Bool), VariantConversion.New("I8", .Int), VariantConversion.New("I16", .Int), VariantConversion.New("I32", .Int), VariantConversion.New("I64", .Int), VariantConversion.New("U8", .Int), VariantConversion.New("U16", .Int), VariantConversion.New("U32", .Int), VariantConversion.New("U64", .Int), VariantConversion.New("ISize", .Int), VariantConversion.New("USize", .Int), VariantConversion.New("Int", .Int), VariantConversion.New("F32", .Float), VariantConversion.New("F64", .Float), VariantConversion.New("Float", .Float), VariantConversion.New("String", .String), VariantConversion.New("Vector2", .Vector2), VariantConversion.New("Vector3", .Vector3), VariantConversion.New("Transform2D", .Transform2D), VariantConversion.New("Color", .Color), VariantConversion.New("StringName", .StringName), VariantConversion.New("NodePath", .NodePath), VariantConversion.New("Object", .Object), VariantConversion.New("Variant", .Nil)]
+}
+
+/// Looks up `shortType` in `VariantConversionTable()`, returning its Godot `GDExtensionVariantType` if present.
+pub fun VariantTypeFromLinTable(shortType: String) -> ?GDExtensionVariantType {
+	for entry in VariantConversionTable() {
+		if entry.linType == shortType { return .Some(entry.variantType) }
+	}
+	.None
 }
 
 // --- Variant Tagged Union ---

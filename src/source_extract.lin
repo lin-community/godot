@@ -1,0 +1,389 @@
+//! Direct Lin source extractor for `@GodotClass`/`@GodotExport`/`@GodotMethod`/`@GodotSignal` annotations.
+
+import std.gen
+
+// --- Direct Lin Source Extractor (supports both `base: "Node2D"` and `base = "Node2D"`) ---
+
+fun StripLineComment(line: String) -> String {
+	var inStr = false
+	var esc = false
+	var i: I64 = 0
+	for i < line.Len() {
+		let b = line.ByteAt(i)
+		if inStr {
+			if esc {
+				esc = false
+			} else if b == b'\\' {
+				esc = true
+			} else if b == b'"' {
+				inStr = false
+			}
+		} else {
+			if b == b'"' {
+				inStr = true
+			} else if b == b'/' && i + 1 < line.Len() && line.ByteAt(i + 1) == b'/' {
+				return line.Slice(0, i)
+			}
+		}
+		i += 1
+	}
+	line
+}
+
+fun UnquoteSimple(s: String) -> String {
+	let t = s.Trim()
+	if t.Len() >= 2 && t.ByteAt(0) == b'"' && t.ByteAt(t.Len() - 1) == b'"' {
+		return t.Slice(1, t.Len() - 1)
+	}
+	t
+}
+
+fun SplitTopLevelCommas(s: String) -> List[String] {
+	let out: List[String] = []
+	var dBrk: I64 = 0
+	var dPar: I64 = 0
+	var inStr = false
+	var start: I64 = 0
+	var i: I64 = 0
+	for i < s.Len() {
+		let b = s.ByteAt(i)
+		if inStr {
+			if b == b'"' {
+				inStr = false
+			}
+		} else {
+			if b == b'"' {
+				inStr = true
+			} else if b == b'[' {
+				dBrk += 1
+			} else if b == b']' && dBrk > 0 {
+				dBrk -= 1
+			} else if b == b'(' {
+				dPar += 1
+			} else if b == b')' && dPar > 0 {
+				dPar -= 1
+			} else if b == b',' && dBrk == 0 && dPar == 0 {
+				let piece = s.Slice(start, i).Trim()
+				if piece.Len() > 0 {
+					out.Push(piece)
+				}
+				start = i + 1
+			}
+		}
+		i += 1
+	}
+	let tail = s.Slice(start, s.Len()).Trim()
+	if tail.Len() > 0 {
+		out.Push(tail)
+	}
+	out
+}
+
+fun FindByte(s: String, target: U8) -> I64 {
+	var i: I64 = 0
+	for i < s.Len() {
+		if s.ByteAt(i) == target { return i }
+		i += 1
+	}
+	-1
+}
+
+fun ParseSourceAttrLine(rawLine: String, lineNum: I64) -> ?gen.AttrInfo {
+	let t = rawLine.Trim()
+	if !t.StartsWith("@") { return .None }
+	let rest = t.Slice(1, t.Len()).Trim()
+	let openIdx = FindByte(rest, b'(')
+	if openIdx < 0 {
+		let bareName = StripModulePrefix(rest)
+		return .Some(gen.AttrInfo{
+			name: bareName
+			modAlias: ""
+			line: lineNum
+			args: []
+		})
+	}
+	let name = StripModulePrefix(rest.Slice(0, openIdx).Trim())
+	var closeIdx = rest.Len() - 1
+	for closeIdx > openIdx && rest.ByteAt(closeIdx) != b')' {
+		closeIdx -= 1
+	}
+	let inner = if closeIdx > openIdx { rest.Slice(openIdx + 1, closeIdx) } else { "" }
+	let args: List[gen.AttrArgInfo] = []
+	for item in SplitTopLevelCommas(inner) {
+		var sepIdx: I64 = -1
+		var inStr = false
+		var j: I64 = 0
+		for j < item.Len() {
+			let b = item.ByteAt(j)
+			if b == b'"' {
+				inStr = !inStr
+			} else if (b == b':' || b == b'=') && !inStr {
+				sepIdx = j
+				break
+			}
+			j += 1
+		}
+		if sepIdx > 0 {
+			args.Push(gen.AttrArgInfo{
+				name: item.Slice(0, sepIdx).Trim()
+				value: UnquoteSimple(item.Slice(sepIdx + 1, item.Len()))
+			})
+		} else {
+			args.Push(gen.AttrArgInfo{ name: ""; value: UnquoteSimple(item) })
+		}
+	}
+	.Some(gen.AttrInfo{
+		name: name
+		modAlias: ""
+		line: lineNum
+		args: args
+	})
+}
+
+fun ParseSourceFuncHeader(cleaned: String, owner: String, fileName: String, lineNum: I64, attrs: List[gen.AttrInfo]) -> ?gen.FuncInfo {
+	let isPub = cleaned.StartsWith("pub ")
+	let afterKw = if isPub { cleaned.Slice(8, cleaned.Len()).Trim() } else { cleaned.Slice(4, cleaned.Len()).Trim() }
+	let openP = FindByte(afterKw, b'(')
+	if openP <= 0 { return .None }
+	let fnName = afterKw.Slice(0, openP).Trim()
+	var closeP = openP + 1
+	var depth: I64 = 1
+	for closeP < afterKw.Len() && depth > 0 {
+		let ch = afterKw.ByteAt(closeP)
+		if ch == b'(' {
+			depth += 1
+		} else if ch == b')' {
+			depth -= 1
+			if depth == 0 { break }
+		}
+		closeP += 1
+	}
+	let paramsRaw = afterKw.Slice(openP + 1, closeP)
+	let params: List[gen.ParamInfo] = []
+	for pr in SplitTopLevelCommas(paramsRaw) {
+		var pDecl = pr.Trim()
+		if pDecl == "self" || pDecl == "var self" {
+			params.Push(gen.ParamInfo{
+				name: "self"
+				typ: owner
+				resolvedType: owner
+				isVar: pDecl.StartsWith("var ")
+				isSelf: true
+				isVariadic: false
+			})
+			continue
+		}
+		var pIsVar = false
+		if pDecl.StartsWith("var ") {
+			pIsVar = true
+			pDecl = pDecl.Slice(4, pDecl.Len()).Trim()
+		}
+		let cIdx = FindByte(pDecl, b':')
+		if cIdx > 0 {
+			let pName = pDecl.Slice(0, cIdx).Trim()
+			let pType = pDecl.Slice(cIdx + 1, pDecl.Len()).Trim()
+			params.Push(gen.ParamInfo{
+				name: pName
+				typ: pType
+				resolvedType: pType
+				isVar: pIsVar
+				isSelf: false
+				isVariadic: false
+			})
+		}
+	}
+	var retType = "Unit"
+	let tail = afterKw.Slice(closeP + 1, afterKw.Len()).Trim()
+	if tail.StartsWith("->") {
+		var rt = tail.Slice(2, tail.Len()).Trim()
+		let braceIdx = FindByte(rt, b'{')
+		if braceIdx >= 0 {
+			rt = rt.Slice(0, braceIdx).Trim()
+		}
+		if rt.Len() > 0 {
+			retType = rt
+		}
+	}
+	.Some(gen.FuncInfo{
+		owner: owner
+		traitName: ""
+		name: fnName
+		modAlias: ""
+		file: fileName
+		line: lineNum
+		vis: if isPub { "pub" } else { "private" }
+		attrs: attrs
+		typeParams: []
+		params: params
+		retType: retType
+		resolvedRetType: retType
+	})
+}
+
+/// Parses `@GodotClass`, `@GodotExport`, `@GodotMethod`, and `@GodotSignal` annotations directly from Lin source text.
+pub fun ExtractSchemaFromSource(fileName: String, src: String, opts: GeneratorOptions) -> GodotSchema {
+	let structs: List[gen.StructInfo] = []
+	let funcs: List[gen.FuncInfo] = []
+
+	let lines = src.Replace("\r\n", "\n").Split("\n")
+	var pendingAttrs: List[gen.AttrInfo] = []
+	var currentDefOwner = ""
+	var braceDepth: I64 = 0
+	var defBlockDepth: I64 = 0
+	var li: I64 = 0
+
+	for li < lines.Len() {
+		let lineNum = li + 1
+		let cleaned = StripLineComment(lines[li]).Trim()
+		if cleaned.Len() == 0 {
+			li += 1
+			continue
+		}
+		if cleaned.StartsWith("@") {
+			if let .Some(ai) = ParseSourceAttrLine(cleaned, lineNum) {
+				pendingAttrs.Push(ai)
+			}
+			li += 1
+			continue
+		}
+
+		// Handle `def ClassName {` blocks for method ownership.
+		if currentDefOwner.Len() == 0 && cleaned.StartsWith("def ") && !cleaned.Contains(":") {
+			let afterDef = cleaned.Slice(4, cleaned.Len()).Trim()
+			let braceIdx = FindByte(afterDef, b'{')
+			if braceIdx > 0 {
+				currentDefOwner = afterDef.Slice(0, braceIdx).Trim()
+				braceDepth = 1
+				defBlockDepth = 1
+				pendingAttrs = []
+				li += 1
+				continue
+			}
+		}
+
+		// Track brace depth inside `def ClassName { ... }` blocks.
+		if currentDefOwner.Len() > 0 {
+			if braceDepth == defBlockDepth && (cleaned.StartsWith("pub fun ") || cleaned.StartsWith("fun ")) {
+				if let .Some(fi) = ParseSourceFuncHeader(cleaned, currentDefOwner, fileName, lineNum, pendingAttrs) {
+					funcs.Push(fi)
+				}
+				pendingAttrs = []
+			} else if !cleaned.StartsWith("@") {
+				pendingAttrs = []
+			}
+			var ci: I64 = 0
+			for ci < cleaned.Len() {
+				let ch = cleaned.ByteAt(ci)
+				if ch == b'{' {
+					braceDepth += 1
+				} else if ch == b'}' {
+					braceDepth -= 1
+					if braceDepth < defBlockDepth {
+						currentDefOwner = ""
+						braceDepth = 0
+						defBlockDepth = 0
+						break
+					}
+				}
+				ci += 1
+			}
+			li += 1
+			continue
+		}
+
+		// Top-level struct declarations
+		if cleaned.StartsWith("pub struct ") || cleaned.StartsWith("struct ") {
+			let isPub = cleaned.StartsWith("pub ")
+			let afterKw = if isPub { cleaned.Slice(11, cleaned.Len()).Trim() } else { cleaned.Slice(7, cleaned.Len()).Trim() }
+			let braceIdx = FindByte(afterKw, b'{')
+			let rawName = (if braceIdx >= 0 { afterKw.Slice(0, braceIdx) } else { afterKw }).Trim()
+			let fields: List[gen.FieldInfo] = []
+			var fldAttrs: List[gen.AttrInfo] = []
+			if braceIdx >= 0 && !afterKw.Contains("}") {
+				li += 1
+				for li < lines.Len() {
+					let fl = StripLineComment(lines[li]).Trim()
+					if fl == "}" { break }
+					if fl.Len() == 0 {
+						li += 1
+						continue
+					}
+					if fl.StartsWith("@") {
+						if let .Some(fa) = ParseSourceAttrLine(fl, li + 1) {
+							fldAttrs.Push(fa)
+						}
+						li += 1
+						continue
+					}
+					var decl = fl
+					var fVis = "private"
+					if decl.StartsWith("pub ") {
+						fVis = "pub"
+						decl = decl.Slice(4, decl.Len()).Trim()
+					}
+					var fIsLet = false
+					if decl.StartsWith("let ") {
+						fIsLet = true
+						decl = decl.Slice(4, decl.Len()).Trim()
+					}
+					let cIdx = FindByte(decl, b':')
+					if cIdx > 0 {
+						let fName = decl.Slice(0, cIdx).Trim()
+						var fType = decl.Slice(cIdx + 1, decl.Len()).Trim()
+						let eqIdx = FindByte(fType, b'=')
+						if eqIdx > 0 {
+							fType = fType.Slice(0, eqIdx).Trim()
+						}
+						fields.Push(gen.FieldInfo{
+							name: fName
+							line: li + 1
+							typ: fType
+							resolvedType: fType
+							vis: fVis
+							isLet: fIsLet
+							attrs: fldAttrs
+						})
+					}
+					fldAttrs = []
+					li += 1
+				}
+			}
+			structs.Push(gen.StructInfo{
+				name: rawName
+				modAlias: ""
+				file: fileName
+				line: lineNum
+				vis: if isPub { "pub" } else { "private" }
+				attrs: pendingAttrs
+				typeParams: []
+				fields: fields
+			})
+			pendingAttrs = []
+			li += 1
+			continue
+		}
+
+		// Top-level functions
+		if cleaned.StartsWith("pub fun ") || cleaned.StartsWith("fun ") {
+			if let .Some(fi) = ParseSourceFuncHeader(cleaned, "", fileName, lineNum, pendingAttrs) {
+				funcs.Push(fi)
+			}
+			pendingAttrs = []
+			li += 1
+			continue
+		}
+
+		pendingAttrs = []
+		li += 1
+	}
+
+	let snap = gen.Snapshot{
+		schemaVersion: 1
+		projectDir: "."
+		modules: []
+		structs: structs
+		enums: []
+		functions: funcs
+	}
+	ExtractSchema(snap, opts)
+}
