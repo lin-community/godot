@@ -364,52 +364,52 @@ fun TestSnapshotAndSourceCodegenGoldens(t: ^testing.Test) {
 		projectDir: "game"
 		modules: []
 		structs: [gen.StructInfo{
-		name: "Enemy3D"
-		modAlias: ""
-		file: "src/enemy.lin"
-		line: 4
-		vis: "pub"
-		attrs: [MakeAttr("GodotClass", [MakeNamedArg("base", "CharacterBody3D")]), MakeAttr("GodotSignal", [MakeNamedArg("name", "defeated")])]
-		typeParams: []
-		fields: [gen.FieldInfo{
-		name: "target"
-		line: 6
-		typ: "Vector3"
-		resolvedType: "Vector3"
-		vis: "pub"
-		isLet: false
-		attrs: [MakeAttr("GodotExport", [])]
-	}]
-	}]
+			name: "Enemy3D"
+			modAlias: ""
+			file: "src/enemy.lin"
+			line: 4
+			vis: "pub"
+			attrs: [MakeAttr("GodotClass", [MakeNamedArg("base", "CharacterBody3D")]), MakeAttr("GodotSignal", [MakeNamedArg("name", "defeated")])]
+			typeParams: []
+			fields: [gen.FieldInfo{
+				name: "target"
+				line: 6
+				typ: "Vector3"
+				resolvedType: "Vector3"
+				vis: "pub"
+				isLet: false
+				attrs: [MakeAttr("GodotExport", [])]
+			}]
+		}]
 		enums: []
 		functions: [gen.FuncInfo{
-		owner: "Enemy3D"
-		traitName: ""
-		name: "SetAlert"
-		modAlias: ""
-		file: "src/enemy.lin"
-		line: 12
-		vis: "pub"
-		attrs: [MakeAttr("GodotMethod", [])]
-		typeParams: []
-		params: [gen.ParamInfo{
-		name: "self"
-		typ: "Enemy3D"
-		resolvedType: "Enemy3D"
-		isVar: true
-		isSelf: true
-		isVariadic: false
-	}, gen.ParamInfo{
-		name: "active"
-		typ: "Bool"
-		resolvedType: "Bool"
-		isVar: false
-		isSelf: false
-		isVariadic: false
-	}]
-		retType: "Unit"
-		resolvedRetType: "Unit"
-	}]
+			owner: "Enemy3D"
+			traitName: ""
+			name: "SetAlert"
+			modAlias: ""
+			file: "src/enemy.lin"
+			line: 12
+			vis: "pub"
+			attrs: [MakeAttr("GodotMethod", [])]
+			typeParams: []
+			params: [gen.ParamInfo{
+				name: "self"
+				typ: "Enemy3D"
+				resolvedType: "Enemy3D"
+				isVar: true
+				isSelf: true
+				isVariadic: false
+			}, gen.ParamInfo{
+				name: "active"
+				typ: "Bool"
+				resolvedType: "Bool"
+				isVar: false
+				isSelf: false
+				isVariadic: false
+			}]
+			retType: "Unit"
+			resolvedRetType: "Unit"
+		}]
 	}
 
 	let snapBundle = Generate(snap, GeneratorOptions.Default())

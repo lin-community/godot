@@ -258,12 +258,7 @@ pub fun GenerateLinBindings(schema: GodotSchema, opts: GeneratorOptions) -> Stri
 	}
 	sb.Append("import ")
 	sb.Append(alias)
-	sb.Append("""
-
-		import std.ffi
-
-		unsafe var gGodotRegistry: ?^
-		""")
+	sb.Append("\nimport std.ffi\n\nunsafe var gGodotRegistry: ?^")
 	sb.Append(alias)
 	sb.Append(".ExtensionRegistry = .None\n\n")
 
@@ -317,27 +312,18 @@ pub fun GenerateLinBindings(schema: GodotSchema, opts: GeneratorOptions) -> Stri
 	sb.Append("}\n\n")
 
 	// Lifecycle callbacks
-	sb.Append("""
-		fun GodotExtInitialize(_userdata: ?*ffi.CVoid, level: I32) {
-			if let .Some(lvl) = 
-		""")
+	sb.Append("fun GodotExtInitialize(_userdata: ?*ffi.CVoid, level: I32) {\n\tif let .Some(lvl) = ")
 	sb.Append(alias)
 	sb.Append(".GDExtensionInitializationLevel.FromCode(level) {\n\t\tif let .Some(reg) = unsafe gGodotRegistry {\n\t\t\treg.InitializeLevel(lvl)\n\t\t}\n\t}\n}\n\n")
 
-	sb.Append("""
-		fun GodotExtDeinitialize(_userdata: ?*ffi.CVoid, level: I32) {
-			if let .Some(lvl) = 
-		""")
+	sb.Append("fun GodotExtDeinitialize(_userdata: ?*ffi.CVoid, level: I32) {\n\tif let .Some(lvl) = ")
 	sb.Append(alias)
 	sb.Append(".GDExtensionInitializationLevel.FromCode(level) {\n\t\tif let .Some(reg) = unsafe gGodotRegistry {\n\t\t\treg.DeinitializeLevel(lvl)\n\t\t}\n\t}\n}\n\n")
 
 	// @Export GDExtension entry symbol
 	sb.Append("@Export(")
 	AppendLinStringLiteral(sb, entry)
-	sb.Append("""
-		)
-		pub fun GdExtensionInit(getProcAddress: ?ffi.CFunc[(*U8) -> ?*ffi.CVoid], library: ?*ffi.CVoid, init: *
-		""")
+	sb.Append(")\npub fun GdExtensionInit(getProcAddress: ?ffi.CFunc[(*U8) -> ?*ffi.CVoid], library: ?*ffi.CVoid, init: *")
 	sb.Append(alias)
 	sb.Append(".GDExtensionInitialization) -> U8 {\n\t_ = getProcAddress\n\t_ = library\n\tlet reg = box BuildGodotRegistry()\n\tunsafe {\n\t\tgGodotRegistry = .Some(reg)\n\t}\n")
 	sb.Append(alias)
