@@ -670,7 +670,7 @@ fun TestCodegenGoldenDeterminismAndConversionTable(t: ^testing.Test) {
 		t.Assert(VariantTypeFromLinTable(table[ti].linType) == .Some(table[ti].variantType))
 		ti += 1
 	}
-	// GO-1: lookups use an immutable const table; mutating a returned copy must not affect lookups.
+	// GO-1: lookups use a lazily cached table; mutating a returned copy must not affect lookups.
 	let originalLen = table.Len()
 	table[0] = VariantConversion.New("MutatedOnly", .String)
 	t.Equal(VariantConversionTable().Len(), originalLen)

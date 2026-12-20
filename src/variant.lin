@@ -1,5 +1,6 @@
 //! Godot 4 math/value types (`Vector2`, `Vector3`, `Color`, `Transform2D`, `StringName`) and `Variant` tagged union.
 
+import core.atomic
 import core.math
 import std.strings
 
@@ -433,29 +434,49 @@ def VariantConversion {
 	}
 }
 
-/// Canonical immutable conversion table from Lin scalar/identity types to Godot `GDExtensionVariantType`.
-const VARIANT_CONVERSION_TABLE: List[VariantConversion] = [VariantConversion{ linType: "Unit"; variantType: .Nil }, VariantConversion{ linType: "Void"; variantType: .Nil }, VariantConversion{ linType: "Nil"; variantType: .Nil }, VariantConversion{ linType: "Bool"; variantType: .Bool }, VariantConversion{ linType: "I8"; variantType: .Int }, VariantConversion{ linType: "I16"; variantType: .Int }, VariantConversion{ linType: "I32"; variantType: .Int }, VariantConversion{ linType: "I64"; variantType: .Int }, VariantConversion{ linType: "U8"; variantType: .Int }, VariantConversion{ linType: "U16"; variantType: .Int }, VariantConversion{ linType: "U32"; variantType: .Int }, VariantConversion{ linType: "U64"; variantType: .Int }, VariantConversion{ linType: "ISize"; variantType: .Int }, VariantConversion{ linType: "USize"; variantType: .Int }, VariantConversion{ linType: "Int"; variantType: .Int }, VariantConversion{ linType: "F32"; variantType: .Float }, VariantConversion{ linType: "F64"; variantType: .Float }, VariantConversion{ linType: "Float"; variantType: .Float }, VariantConversion{ linType: "String"; variantType: .String }, VariantConversion{ linType: "Vector2"; variantType: .Vector2 }, VariantConversion{ linType: "Vector3"; variantType: .Vector3 }, VariantConversion{ linType: "Transform2D"; variantType: .Transform2D }, VariantConversion{ linType: "Color"; variantType: .Color }, VariantConversion{ linType: "StringName"; variantType: .StringName }, VariantConversion{ linType: "NodePath"; variantType: .NodePath }, VariantConversion{ linType: "Object"; variantType: .Object }, VariantConversion{ linType: "Variant"; variantType: .Nil }]
+/// Builds the canonical Lin scalar/identity -> Godot `GDExtensionVariantType` conversion table.
+fun BuildVariantConversionTable() -> List[VariantConversion] {
+	[VariantConversion{ linType: "Unit"; variantType: .Nil }, VariantConversion{ linType: "Void"; variantType: .Nil }, VariantConversion{ linType: "Nil"; variantType: .Nil }, VariantConversion{ linType: "Bool"; variantType: .Bool }, VariantConversion{ linType: "I8"; variantType: .Int }, VariantConversion{ linType: "I16"; variantType: .Int }, VariantConversion{ linType: "I32"; variantType: .Int }, VariantConversion{ linType: "I64"; variantType: .Int }, VariantConversion{ linType: "U8"; variantType: .Int }, VariantConversion{ linType: "U16"; variantType: .Int }, VariantConversion{ linType: "U32"; variantType: .Int }, VariantConversion{ linType: "U64"; variantType: .Int }, VariantConversion{ linType: "ISize"; variantType: .Int }, VariantConversion{ linType: "USize"; variantType: .Int }, VariantConversion{ linType: "Int"; variantType: .Int }, VariantConversion{ linType: "F32"; variantType: .Float }, VariantConversion{ linType: "F64"; variantType: .Float }, VariantConversion{ linType: "Float"; variantType: .Float }, VariantConversion{ linType: "String"; variantType: .String }, VariantConversion{ linType: "Vector2"; variantType: .Vector2 }, VariantConversion{ linType: "Vector3"; variantType: .Vector3 }, VariantConversion{ linType: "Transform2D"; variantType: .Transform2D }, VariantConversion{ linType: "Color"; variantType: .Color }, VariantConversion{ linType: "StringName"; variantType: .StringName }, VariantConversion{ linType: "NodePath"; variantType: .NodePath }, VariantConversion{ linType: "Object"; variantType: .Object }, VariantConversion{ linType: "Variant"; variantType: .Nil }]
+}
+
+// ISSUE-025 workaround: non-literal module-level struct initializers are not run in dependency
+// packages, so keep the lock and cache as separate literal-initialized globals.
+unsafe var variantConversionLock: atomic.Bool = atomic.Bool.New(false)
+unsafe var variantConversionCache: ?List[VariantConversion] = .None
+
+fun VariantConversionCached() -> List[VariantConversion] {
+	unsafe {
+		if variantConversionLock.CompareExchange(false, true) {
+			let cached = variantConversionCache
+			if let .Some(v) = cached {
+				variantConversionLock.Store(false)
+				return v
+			}
+			let built = BuildVariantConversionTable()
+			variantConversionCache = .Some(built)
+			variantConversionLock.Store(false)
+			return built
+		}
+	}
+	// Contended: do not spin (cooperative coroutines could deadlock); build a temporary table.
+	BuildVariantConversionTable()
+}
 
 /// Returns a copy of the canonical Lin -> Godot variant conversion table.
 pub fun VariantConversionTable() -> List[VariantConversion] {
+	let cached = VariantConversionCached()
 	let out: List[VariantConversion] = []
-	var i: I64 = 0
-	for i < VARIANT_CONVERSION_TABLE.Len() {
-		let src = VARIANT_CONVERSION_TABLE[i]
+	for src in cached {
 		out.Push(VariantConversion{ linType: src.linType; variantType: src.variantType })
-		i += 1
 	}
 	out
 }
 
-/// Looks up `shortType` in the const conversion table without allocating, returning its Godot
+/// Looks up `shortType` in the cached conversion table, returning its Godot
 /// `GDExtensionVariantType` if present.
 pub fun VariantTypeFromLinTable(shortType: String) -> ?GDExtensionVariantType {
-	var i: I64 = 0
-	for i < VARIANT_CONVERSION_TABLE.Len() {
-		let entry = VARIANT_CONVERSION_TABLE[i]
+	for entry in VariantConversionCached() {
 		if entry.linType == shortType { return .Some(entry.variantType) }
-		i += 1
 	}
 	.None
 }
