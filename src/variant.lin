@@ -433,15 +433,29 @@ def VariantConversion {
 	}
 }
 
-/// Canonical conversion table from Lin scalar/identity types to Godot `GDExtensionVariantType`.
+/// Canonical immutable conversion table from Lin scalar/identity types to Godot `GDExtensionVariantType`.
+const VARIANT_CONVERSION_TABLE: List[VariantConversion] = [VariantConversion{ linType: "Unit"; variantType: .Nil }, VariantConversion{ linType: "Void"; variantType: .Nil }, VariantConversion{ linType: "Nil"; variantType: .Nil }, VariantConversion{ linType: "Bool"; variantType: .Bool }, VariantConversion{ linType: "I8"; variantType: .Int }, VariantConversion{ linType: "I16"; variantType: .Int }, VariantConversion{ linType: "I32"; variantType: .Int }, VariantConversion{ linType: "I64"; variantType: .Int }, VariantConversion{ linType: "U8"; variantType: .Int }, VariantConversion{ linType: "U16"; variantType: .Int }, VariantConversion{ linType: "U32"; variantType: .Int }, VariantConversion{ linType: "U64"; variantType: .Int }, VariantConversion{ linType: "ISize"; variantType: .Int }, VariantConversion{ linType: "USize"; variantType: .Int }, VariantConversion{ linType: "Int"; variantType: .Int }, VariantConversion{ linType: "F32"; variantType: .Float }, VariantConversion{ linType: "F64"; variantType: .Float }, VariantConversion{ linType: "Float"; variantType: .Float }, VariantConversion{ linType: "String"; variantType: .String }, VariantConversion{ linType: "Vector2"; variantType: .Vector2 }, VariantConversion{ linType: "Vector3"; variantType: .Vector3 }, VariantConversion{ linType: "Transform2D"; variantType: .Transform2D }, VariantConversion{ linType: "Color"; variantType: .Color }, VariantConversion{ linType: "StringName"; variantType: .StringName }, VariantConversion{ linType: "NodePath"; variantType: .NodePath }, VariantConversion{ linType: "Object"; variantType: .Object }, VariantConversion{ linType: "Variant"; variantType: .Nil }]
+
+/// Returns a copy of the canonical Lin -> Godot variant conversion table.
 pub fun VariantConversionTable() -> List[VariantConversion] {
-	[VariantConversion.New("Unit", .Nil), VariantConversion.New("Void", .Nil), VariantConversion.New("Nil", .Nil), VariantConversion.New("Bool", .Bool), VariantConversion.New("I8", .Int), VariantConversion.New("I16", .Int), VariantConversion.New("I32", .Int), VariantConversion.New("I64", .Int), VariantConversion.New("U8", .Int), VariantConversion.New("U16", .Int), VariantConversion.New("U32", .Int), VariantConversion.New("U64", .Int), VariantConversion.New("ISize", .Int), VariantConversion.New("USize", .Int), VariantConversion.New("Int", .Int), VariantConversion.New("F32", .Float), VariantConversion.New("F64", .Float), VariantConversion.New("Float", .Float), VariantConversion.New("String", .String), VariantConversion.New("Vector2", .Vector2), VariantConversion.New("Vector3", .Vector3), VariantConversion.New("Transform2D", .Transform2D), VariantConversion.New("Color", .Color), VariantConversion.New("StringName", .StringName), VariantConversion.New("NodePath", .NodePath), VariantConversion.New("Object", .Object), VariantConversion.New("Variant", .Nil)]
+	let out: List[VariantConversion] = []
+	var i: I64 = 0
+	for i < VARIANT_CONVERSION_TABLE.Len() {
+		let src = VARIANT_CONVERSION_TABLE[i]
+		out.Push(VariantConversion{ linType: src.linType; variantType: src.variantType })
+		i += 1
+	}
+	out
 }
 
-/// Looks up `shortType` in `VariantConversionTable()`, returning its Godot `GDExtensionVariantType` if present.
+/// Looks up `shortType` in the const conversion table without allocating, returning its Godot
+/// `GDExtensionVariantType` if present.
 pub fun VariantTypeFromLinTable(shortType: String) -> ?GDExtensionVariantType {
-	for entry in VariantConversionTable() {
+	var i: I64 = 0
+	for i < VARIANT_CONVERSION_TABLE.Len() {
+		let entry = VARIANT_CONVERSION_TABLE[i]
 		if entry.linType == shortType { return .Some(entry.variantType) }
+		i += 1
 	}
 	.None
 }
