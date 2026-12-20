@@ -58,6 +58,21 @@ fun QuoteShellArg(s: String) -> String {
 	"'" + s + "'"
 }
 
+fun ShellPath(s: String) -> String {
+	if os.HostOS() == "windows" { return s.Replace("/", "\\") }
+	s
+}
+
+fun BuildLinCheckCommand(linBin: String, targetDir: String) -> String {
+	let cmd = QuoteShellArg(ShellPath(linBin)) + " check --deny-warnings " + QuoteShellArg(ShellPath(targetDir))
+	if os.HostOS() == "windows" {
+		// cmd.exe wraps `system()` through `cmd /c` and strips the outermost quotes,
+		// so quote the whole command when it starts with a quoted executable path.
+		return "\"" + cmd + "\""
+	}
+	cmd
+}
+
 fun FindLocalLinBinary() -> String {
 	let isWin = os.HostOS() == "windows"
 	let binName = if isWin { "lin.exe" } else { "lin" }
@@ -571,7 +586,7 @@ fun TestEndToEndStdGenAndGeneratedLinCompilesCleanly(t: ^testing.Test) {
 	t.Assert(fs.WriteText(appDir + "/src/player.lin", playerSrc).Ok() != .None)
 
 	// 1. Run `lin check --deny-warnings` on the user app to trigger `std.gen` (`phase = "sem"`)
-	let checkAppCmd = QuoteShellArg(linBin) + " check --deny-warnings " + QuoteShellArg(appDir)
+	let checkAppCmd = BuildLinCheckCommand(linBin, appDir)
 	t.Equal(os.RunCmd(checkAppCmd), 0, "std.gen phase=sem godot generator must pass lin check --deny-warnings")
 
 	let genLin = fs.ReadText(appDir + "/generated/godot/godot_bindings.gen.lin").Ok() ?? ""
@@ -601,7 +616,7 @@ fun TestEndToEndStdGenAndGeneratedLinCompilesCleanly(t: ^testing.Test) {
 	t.Assert(fs.WriteText(verifyDir + "/lin.toml", verifyToml).Ok() != .None)
 	t.Assert(fs.WriteText(verifyDir + "/src/godot_bindings.gen.lin", genLin).Ok() != .None)
 
-	let verifyCmd = QuoteShellArg(linBin) + " check --deny-warnings " + QuoteShellArg(verifyDir)
+	let verifyCmd = BuildLinCheckCommand(linBin, verifyDir)
 	t.Equal(os.RunCmd(verifyCmd), 0, "generated godot_bindings.gen.lin must compile cleanly under lin check --deny-warnings")
 }
 
