@@ -251,6 +251,10 @@ pub fun GenerateLinBindings(schema: GodotSchema, opts: GeneratorOptions) -> Stri
 	let alias = if opts.godotImportAlias.Trim().Len() > 0 { opts.godotImportAlias.Trim() } else { "godot" }
 	let entry = if opts.entrySymbol.Trim().Len() > 0 { opts.entrySymbol.Trim() } else { "gdextension_init" }
 	let classes = CopyAndSortClasses(schema.classes)
+	let useClassDb = match opts.registrationBackend {
+		.ClassDB => true
+		.Headless => false
+	}
 
 	let sb = StringBuilder.New()
 	if opts.emitBanner {
@@ -260,7 +264,13 @@ pub fun GenerateLinBindings(schema: GodotSchema, opts: GeneratorOptions) -> Stri
 	sb.Append(alias)
 	sb.Append("\nimport std.ffi\n\nunsafe var gGodotRegistry: ?^")
 	sb.Append(alias)
-	sb.Append(".ExtensionRegistry = .None\n\n")
+	sb.Append(".ExtensionRegistry = .None\n")
+	if useClassDb {
+		sb.Append("unsafe var gGodotClassDb: ?")
+		sb.Append(alias)
+		sb.Append(".GDExtensionClassDB = .None\n")
+	}
+	sb.Append("\n")
 
 	// BuildGodotRegistry()
 	sb.Append("/// Builds the populated Godot 4 `ExtensionRegistry` for all `@GodotClass` bindings.\n")
@@ -312,20 +322,41 @@ pub fun GenerateLinBindings(schema: GodotSchema, opts: GeneratorOptions) -> Stri
 	sb.Append("}\n\n")
 
 	// Lifecycle callbacks
-	sb.Append("fun GodotExtInitialize(_userdata: ?*ffi.CVoid, level: I32) {\n\tif let .Some(lvl) = ")
-	sb.Append(alias)
-	sb.Append(".GDExtensionInitializationLevel.FromCode(level) {\n\t\tif let .Some(reg) = unsafe gGodotRegistry {\n\t\t\treg.InitializeLevel(lvl)\n\t\t}\n\t}\n}\n\n")
+	if useClassDb {
+		sb.Append("fun GodotExtInitialize(_userdata: ?*ffi.CVoid, level: I32) {\n\tif let .Some(lvl) = ")
+		sb.Append(alias)
+		sb.Append(".GDExtensionInitializationLevel.FromCode(level) {\n\t\tif let .Some(reg) = unsafe gGodotRegistry {\n\t\t\tif lvl == .Scene {\n\t\t\t\tif let .Some(classDb) = unsafe gGodotClassDb {\n\t\t\t\t\t_ = classDb.RegisterRegistry(*reg)\n\t\t\t\t}\n\t\t\t}\n\t\t\treg.InitializeLevel(lvl)\n\t\t}\n\t}\n}\n\n")
 
-	sb.Append("fun GodotExtDeinitialize(_userdata: ?*ffi.CVoid, level: I32) {\n\tif let .Some(lvl) = ")
-	sb.Append(alias)
-	sb.Append(".GDExtensionInitializationLevel.FromCode(level) {\n\t\tif let .Some(reg) = unsafe gGodotRegistry {\n\t\t\treg.DeinitializeLevel(lvl)\n\t\t}\n\t}\n}\n\n")
+		sb.Append("fun GodotExtDeinitialize(_userdata: ?*ffi.CVoid, level: I32) {\n\tif let .Some(lvl) = ")
+		sb.Append(alias)
+		sb.Append(".GDExtensionInitializationLevel.FromCode(level) {\n\t\tif let .Some(reg) = unsafe gGodotRegistry {\n\t\t\treg.DeinitializeLevel(lvl)\n\t\t\tif lvl == .Scene {\n\t\t\t\tif let .Some(classDb) = unsafe gGodotClassDb {\n\t\t\t\t\t_ = classDb.UnregisterRegistry(*reg)\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n\n")
+	} else {
+		sb.Append("fun GodotExtInitialize(_userdata: ?*ffi.CVoid, level: I32) {\n\tif let .Some(lvl) = ")
+		sb.Append(alias)
+		sb.Append(".GDExtensionInitializationLevel.FromCode(level) {\n\t\tif let .Some(reg) = unsafe gGodotRegistry {\n\t\t\treg.InitializeLevel(lvl)\n\t\t}\n\t}\n}\n\n")
+
+		sb.Append("fun GodotExtDeinitialize(_userdata: ?*ffi.CVoid, level: I32) {\n\tif let .Some(lvl) = ")
+		sb.Append(alias)
+		sb.Append(".GDExtensionInitializationLevel.FromCode(level) {\n\t\tif let .Some(reg) = unsafe gGodotRegistry {\n\t\t\treg.DeinitializeLevel(lvl)\n\t\t}\n\t}\n}\n\n")
+	}
 
 	// @Export GDExtension entry symbol
 	sb.Append("@Export(")
 	AppendLinStringLiteral(sb, entry)
 	sb.Append(")\npub fun GdExtensionInit(getProcAddress: ?ffi.CFunc[(*U8) -> ?*ffi.CVoid], library: ?*ffi.CVoid, init: *")
 	sb.Append(alias)
-	sb.Append(".GDExtensionInitialization) -> U8 {\n\t_ = getProcAddress\n\t_ = library\n\tlet reg = box BuildGodotRegistry()\n\tunsafe {\n\t\tgGodotRegistry = .Some(reg)\n\t}\n")
+	sb.Append(".GDExtensionInitialization) -> U8 {\n")
+	if useClassDb {
+		sb.Append("\tlet iface = ")
+		sb.Append(alias)
+		sb.Append(".GDExtensionInterface.New(getProcAddress, library)\n")
+		sb.Append("\tlet classDb = match ")
+		sb.Append(alias)
+		sb.Append(".GDExtensionClassDB.New(iface) {\n\t\t.Ok(db) => db\n\t\t.Err(_) => return 0u8\n\t}\n")
+		sb.Append("\tlet reg = box BuildGodotRegistry()\n\tunsafe {\n\t\tgGodotRegistry = .Some(reg)\n\t\tgGodotClassDb = .Some(classDb)\n\t}\n")
+	} else {
+		sb.Append("\t_ = getProcAddress\n\t_ = library\n\tlet reg = box BuildGodotRegistry()\n\tunsafe {\n\t\tgGodotRegistry = .Some(reg)\n\t}\n")
+	}
 	sb.Append(alias)
 	sb.Append(".PopulateInitialization(init, ")
 	sb.Append(InitLevelLinExpr(opts.minInitLevel))

@@ -73,6 +73,12 @@ fun BuildLinCheckCommand(linBin: String, targetDir: String) -> String {
 	cmd
 }
 
+fun BuildLinTestCommand(linBin: String, targetDir: String) -> String {
+	let cmd = QuoteShellArg(ShellPath(linBin)) + " test --no-cache " + QuoteShellArg(ShellPath(targetDir))
+	if os.HostOS() == "windows" { return "\"" + cmd + "\"" }
+	cmd
+}
+
 fun FindLocalLinBinary() -> String {
 	let isWin = os.HostOS() == "windows"
 	let binName = if isWin { "lin.exe" } else { "lin" }
@@ -123,6 +129,407 @@ fun RelPathFromDir(fromDir: String, targetDir: String) -> String {
 		sb.Append(cleanTarget)
 	}
 	sb.Build()
+}
+
+// --- MF-1 Stub Proc Table & Recording Helpers for ClassDB Tests ---
+
+unsafe var gStubLog: ?List[String] = .None
+unsafe var gStubStrings: ?List[String] = .None
+unsafe var gStubSkipProc: String = ""
+unsafe var gStubExpectedLib: U64 = 0u64
+
+fun StubReset() {
+	let log: List[String] = []
+	let strings: List[String] = []
+	unsafe {
+		gStubLog = .Some(log)
+		gStubStrings = .Some(strings)
+		gStubSkipProc = ""
+		gStubExpectedLib = 0u64
+	}
+}
+
+fun StubLogLine(line: String) {
+	unsafe {
+		if let .Some(log) = gStubLog {
+			log.Push(line)
+		}
+	}
+}
+
+fun StubLogCount() -> I64 {
+	unsafe {
+		match gStubLog {
+			.Some(log) => log.Len()
+			.None => 0
+		}
+	}
+}
+
+fun StubLogAt(index: I64) -> String {
+	unsafe {
+		match gStubLog {
+			.Some(log) => log[index]
+			.None => ""
+		}
+	}
+}
+
+fun StubCollectString(src: *U8) -> U64 {
+	let value = unsafe ffi.StringFromC(src)
+	unsafe {
+		match gStubStrings {
+			.Some(table) => {
+				table.Push(value)
+				return table.Len() as U64
+			}
+			.None => {}
+		}
+	}
+	0u64
+}
+
+fun StubStringNameNewUtf8(dest: *ffi.CVoid, src: *U8) {
+	let handle = StubCollectString(src)
+	let p = dest as *U64
+	unsafe {
+		p[0] = handle
+	}
+}
+
+fun StubStringNewUtf8(dest: *ffi.CVoid, src: *U8) {
+	let handle = StubCollectString(src)
+	let p = dest as *U64
+	unsafe {
+		p[0] = handle
+	}
+}
+
+fun StubNameOf(ptr: ?*ffi.CVoid) -> String {
+	match ptr {
+		.Some(raw) => {
+			let p = raw as *U64
+			let handle = unsafe p[0]
+			unsafe {
+				if let .Some(table) = gStubStrings {
+					if handle >= 1u64 && handle <= table.Len() as U64 {
+						return table[(handle - 1u64) as I64]
+					}
+				}
+			}
+			"<unknown>"
+		}
+		.None => "<null>"
+	}
+}
+
+fun StubLibTag(library: ?*ffi.CVoid) -> String {
+	match library {
+		.Some(ptr) => {
+			let addr = ptr as U64
+			if addr == unsafe gStubExpectedLib {
+				"ok"
+			} else {
+				"bad"
+			}
+		}
+		.None => "null"
+	}
+}
+
+fun StubPropInfoSummary(info: *GDExtensionPropertyInfo) -> String {
+	let propName = StubNameOf(unsafe info.name)
+	let typCode = unsafe info.typ
+	let className = StubNameOf(unsafe info.className)
+	let hint = unsafe info.hint
+	let hintStr = StubNameOf(unsafe info.hintString)
+	let usage = unsafe info.usage
+	propName + ":" + I64ToString(typCode as I64) + ":" + className + ":h" + I64ToString(hint as I64) + ":" + hintStr + ":u" + I64ToString(usage as I64)
+}
+
+fun StubRegisterClass(library: ?*ffi.CVoid, className: ?*ffi.CVoid, parentName: ?*ffi.CVoid, info: *GDExtensionClassCreationInfo2) {
+	let isExposed = unsafe info.isExposed
+	let isVirtual = unsafe info.isVirtual
+	let isAbstract = unsafe info.isAbstract
+	StubLogLine("class|" + StubNameOf(className) + "|" + StubNameOf(parentName) + "|exposed=" + I64ToString(isExposed as I64) + "|virtual=" + I64ToString(isVirtual as I64) + "|abstract=" + I64ToString(isAbstract as I64) + "|lib=" + StubLibTag(library))
+}
+
+fun StubRegisterMethod(library: ?*ffi.CVoid, className: ?*ffi.CVoid, info: *GDExtensionClassMethodInfo) {
+	let methodName = StubNameOf(unsafe info.name)
+	let flags = unsafe info.methodFlags
+	let hasRet = unsafe info.hasReturnValue
+	let argc = unsafe info.argumentCount
+	var line = "method|" + StubNameOf(className) + "|" + methodName + "|flags=" + I64ToString(flags as I64) + "|hasRet=" + I64ToString(hasRet as I64)
+	if hasRet != 0u8 {
+		match unsafe info.returnValueInfo {
+			.Some(retPtr) => {
+				line = line + "|ret=" + StubPropInfoSummary(retPtr)
+			}
+			.None => {
+				line = line + "|ret=null"
+			}
+		}
+	}
+	line = line + "|argc=" + I64ToString(argc as I64)
+	match unsafe info.argumentsInfo {
+		.Some(argsPtr) => {
+			var i: I64 = 0
+			for i < argc as I64 {
+				var item = GDExtensionPropertyInfo{}
+				unsafe {
+					item = argsPtr[i]
+				}
+				line = line + "|arg" + I64ToString(i) + "=" + StubPropInfoSummary(unsafe &item)
+				i += 1
+			}
+		}
+		.None => {}
+	}
+	StubLogLine(line + "|lib=" + StubLibTag(library))
+}
+
+fun StubRegisterProperty(library: ?*ffi.CVoid, className: ?*ffi.CVoid, info: *GDExtensionPropertyInfo, setter: ?*ffi.CVoid, getter: ?*ffi.CVoid) {
+	let propName = StubNameOf(unsafe info.name)
+	let typCode = unsafe info.typ
+	let hint = unsafe info.hint
+	let hintStr = StubNameOf(unsafe info.hintString)
+	let usage = unsafe info.usage
+	StubLogLine("property|" + StubNameOf(className) + "|" + propName + "|type=" + I64ToString(typCode as I64) + "|hint=" + I64ToString(hint as I64) + "|hintString=" + hintStr + "|usage=" + I64ToString(usage as I64) + "|setter=" + StubNameOf(setter) + "|getter=" + StubNameOf(getter) + "|lib=" + StubLibTag(library))
+}
+
+fun StubRegisterSignal(library: ?*ffi.CVoid, className: ?*ffi.CVoid, signalName: ?*ffi.CVoid, argsInfo: ?*GDExtensionPropertyInfo, count: I64) {
+	var line = "signal|" + StubNameOf(className) + "|" + StubNameOf(signalName) + "|argc=" + I64ToString(count)
+	match argsInfo {
+		.Some(argsPtr) => {
+			var i: I64 = 0
+			for i < count {
+				var item = GDExtensionPropertyInfo{}
+				unsafe {
+					item = argsPtr[i]
+				}
+				line = line + "|arg" + I64ToString(i) + "=" + StubPropInfoSummary(unsafe &item)
+				i += 1
+			}
+		}
+		.None => {}
+	}
+	StubLogLine(line + "|lib=" + StubLibTag(library))
+}
+
+fun StubUnregisterClass(library: ?*ffi.CVoid, className: ?*ffi.CVoid) {
+	StubLogLine("unregister|" + StubNameOf(className) + "|lib=" + StubLibTag(library))
+}
+
+fun StubClassDbProcLookup(namePtr: *U8) -> ?*ffi.CVoid {
+	let name = unsafe ffi.StringFromC(namePtr)
+	unsafe {
+		if name == gStubSkipProc { return .None }
+	}
+	if name == GDEXTENSION_PROC_STRING_NAME_NEW_UTF8 {
+		unsafe {
+			return .Some(ffi.CFunc.Of(StubStringNameNewUtf8).Addr() as *ffi.CVoid)
+		}
+	}
+	if name == GDEXTENSION_PROC_STRING_NEW_UTF8 {
+		unsafe {
+			return .Some(ffi.CFunc.Of(StubStringNewUtf8).Addr() as *ffi.CVoid)
+		}
+	}
+	if name == GDEXTENSION_PROC_CLASSDB_REGISTER_CLASS2 {
+		unsafe {
+			return .Some(ffi.CFunc.Of(StubRegisterClass).Addr() as *ffi.CVoid)
+		}
+	}
+	if name == GDEXTENSION_PROC_CLASSDB_REGISTER_METHOD {
+		unsafe {
+			return .Some(ffi.CFunc.Of(StubRegisterMethod).Addr() as *ffi.CVoid)
+		}
+	}
+	if name == GDEXTENSION_PROC_CLASSDB_REGISTER_PROPERTY {
+		unsafe {
+			return .Some(ffi.CFunc.Of(StubRegisterProperty).Addr() as *ffi.CVoid)
+		}
+	}
+	if name == GDEXTENSION_PROC_CLASSDB_REGISTER_SIGNAL {
+		unsafe {
+			return .Some(ffi.CFunc.Of(StubRegisterSignal).Addr() as *ffi.CVoid)
+		}
+	}
+	if name == GDEXTENSION_PROC_CLASSDB_UNREGISTER_CLASS {
+		unsafe {
+			return .Some(ffi.CFunc.Of(StubUnregisterClass).Addr() as *ffi.CVoid)
+		}
+	}
+	.None
+}
+
+@Test
+fun TestClassDBRegistrationWithStubProcTable(t: ^testing.Test) {
+	StubReset()
+	let lib = unsafe ffi.AllocBytes(8)
+	unsafe {
+		gStubExpectedLib = lib as U64
+	}
+	let iface = GDExtensionInterface.New(.Some(ffi.CFunc.Of(StubClassDbProcLookup)), .Some(lib))
+	t.Assert(iface.HasProc(GDEXTENSION_PROC_CLASSDB_REGISTER_CLASS2))
+	t.Assert(!iface.HasProc("godot_unknown_proc"))
+
+	let cdb = match GDExtensionClassDB.New(iface) {
+		.Ok(db) => db
+		.Err(e) => {
+			t.Assert(false, e)
+			unsafe {
+				ffi.Free(lib)
+			}
+			return
+		}
+	}
+
+	var reg = ExtensionRegistry.New("stub_ext")
+	t.Assert(reg.RegisterClassWithOptions("AlphaChild", "ZetaBase", false).Ok() != .None)
+	t.Assert(reg.RegisterClassWithOptions("ZetaBase", "Node2D", true).Ok() != .None)
+	t.Assert(reg.RegisterProperty("ZetaBase", RegisteredProperty.New("speed", .Float, "get_speed", "set_speed").WithHint(1u32, "0,1000,1")).Ok() != .None)
+	t.Assert(reg.RegisterMethod("ZetaBase", RegisteredMethod.New("take_damage", [.Int], .Int)).Ok() != .None)
+	t.Assert(reg.RegisterSignal("ZetaBase", RegisteredSignal.New("health_changed", ["hp"], [.Int])).Ok() != .None)
+
+	match cdb.RegisterRegistry(reg) {
+		.Ok(_) => {}
+		.Err(e) => t.Assert(false, e)
+	}
+
+	t.Equal(StubLogCount(), 5)
+	t.Equal(StubLogAt(0), "class|ZetaBase|Node2D|exposed=1|virtual=0|abstract=0|lib=ok")
+	t.Equal(StubLogAt(1), "method|ZetaBase|take_damage|flags=1|hasRet=1|ret=return:2::h0::u6|argc=1|arg0=arg0:2::h0::u6|lib=ok")
+	t.Equal(StubLogAt(2), "property|ZetaBase|speed|type=3|hint=1|hintString=0,1000,1|usage=6|setter=set_speed|getter=get_speed|lib=ok")
+	t.Equal(StubLogAt(3), "signal|ZetaBase|health_changed|argc=1|arg0=hp:2::h0::u6|lib=ok")
+	t.Equal(StubLogAt(4), "class|AlphaChild|ZetaBase|exposed=1|virtual=0|abstract=0|lib=ok")
+
+	match cdb.UnregisterRegistry(reg) {
+		.Ok(_) => {}
+		.Err(e) => t.Assert(false, e)
+	}
+	t.Equal(StubLogCount(), 7)
+	t.Equal(StubLogAt(5), "unregister|AlphaChild|lib=ok")
+	t.Equal(StubLogAt(6), "unregister|ZetaBase|lib=ok")
+
+	unsafe {
+		ffi.Free(lib)
+	}
+}
+
+@Test
+fun TestClassDBFailureHandlingAndValidation(t: ^testing.Test) {
+	StubReset()
+	let lib = unsafe ffi.AllocBytes(8)
+	unsafe {
+		gStubExpectedLib = lib as U64
+	}
+
+	// Null getProcAddress callback
+	match GDExtensionClassDB.New(GDExtensionInterface.New(.None, .Some(lib))) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.Contains("getProcAddress"))
+	}
+	// Null library pointer
+	match GDExtensionClassDB.New(GDExtensionInterface.New(.Some(ffi.CFunc.Of(StubClassDbProcLookup)), .None)) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.Contains("library"))
+	}
+
+	let iface = GDExtensionInterface.New(.Some(ffi.CFunc.Of(StubClassDbProcLookup)), .Some(lib))
+	// Missing required proc must report its name
+	unsafe {
+		gStubSkipProc = GDEXTENSION_PROC_CLASSDB_REGISTER_SIGNAL
+	}
+	match GDExtensionClassDB.New(iface) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.Contains(GDEXTENSION_PROC_CLASSDB_REGISTER_SIGNAL))
+	}
+	unsafe {
+		gStubSkipProc = ""
+	}
+
+	let cdb = match GDExtensionClassDB.New(iface) {
+		.Ok(db) => db
+		.Err(e) => {
+			t.Assert(false, e)
+			return
+		}
+	}
+
+	match cdb.RegisterClass("", "Node", false) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.Contains("class name"))
+	}
+	match cdb.RegisterClass("ValidClass", "", false) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.Contains("base class"))
+	}
+	match cdb.RegisterMethod("ValidClass", RegisteredMethod.New("", [], .Nil)) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.Contains("method name"))
+	}
+	match cdb.RegisterSignal("ValidClass", RegisteredSignal.New("mismatch", ["a"], [])) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.Contains("length mismatch"))
+	}
+	match cdb.UnregisterClass("") {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.Contains("class name"))
+	}
+	// All invalid calls rejected before allocating/recording anything
+	t.Equal(StubLogCount(), 0)
+
+	// Valid zero-argument signal passes a null argument array with count 0
+	match cdb.RegisterSignal("ValidClass", RegisteredSignal.New("ping", [], [])) {
+		.Ok(_) => {}
+		.Err(e) => t.Assert(false, e)
+	}
+	t.Equal(StubLogCount(), 1)
+	t.Equal(StubLogAt(0), "signal|ValidClass|ping|argc=0|lib=ok")
+
+	// Valid Unit-return zero-arg method
+	match cdb.RegisterMethod("ValidClass", RegisteredMethod.New("noop", [], .Nil)) {
+		.Ok(_) => {}
+		.Err(e) => t.Assert(false, e)
+	}
+	t.Equal(StubLogCount(), 2)
+	t.Equal(StubLogAt(1), "method|ValidClass|noop|flags=1|hasRet=0|argc=0|lib=ok")
+
+	unsafe {
+		ffi.Free(lib)
+	}
+}
+
+@Test
+fun TestGeneratedBindingsClassDBAndHeadlessBackend(t: ^testing.Test) {
+	let src = """
+		@GodotClass(base = "Node2D")
+		pub struct Player {
+			@GodotExport
+			pub speed: F64 = 120.0
+		}
+		"""
+	let classDbBundle = GenerateFromSource("src/player.lin", src, GeneratorOptions.Default())
+	t.Assert(!classDbBundle.schema.HasErrors())
+	let codeDb = classDbBundle.bindingsLin
+	t.Assert(codeDb.Contains("gGodotClassDb: ?godot.GDExtensionClassDB"))
+	t.Assert(codeDb.Contains("godot.GDExtensionClassDB.New(iface)"))
+	t.Assert(codeDb.Contains("return 0u8"))
+	t.Assert(codeDb.Contains("if lvl == .Scene"))
+	t.Assert(codeDb.Contains("RegisterRegistry(*reg)"))
+	t.Assert(codeDb.Contains("UnregisterRegistry(*reg)"))
+	t.Assert(codeDb.Contains("reg.RegisterClassWithOptions(\"Player\", \"Node2D\", false)"))
+
+	let headlessBundle = GenerateFromSource("src/player.lin", src, GeneratorOptions{ registrationBackend: .Headless })
+	t.Assert(!headlessBundle.schema.HasErrors())
+	let codeHeadless = headlessBundle.bindingsLin
+	t.Assert(!codeHeadless.Contains("GDExtensionClassDB"))
+	t.Assert(!codeHeadless.Contains("gGodotClassDb"))
+	t.Assert(codeHeadless.Contains("reg.InitializeLevel(lvl)"))
+	t.Assert(codeHeadless.Contains("reg.DeinitializeLevel(lvl)"))
+	t.Assert(codeHeadless.Contains("_ = getProcAddress"))
+	t.Assert(codeHeadless.Contains("reg.RegisterClassWithOptions(\"Player\", \"Node2D\", false)"))
 }
 
 @Test
@@ -701,4 +1108,212 @@ fun TestCodegenGoldenDeterminismAndConversionTable(t: ^testing.Test) {
 	t.Assert(LinTypeToVariantType("^Player") == .Some(.Object))
 	t.Assert(LinTypeToVariantType("godot.Vector2") == .Some(.Vector2))
 	t.Assert(LinTypeToVariantType("Unit") == .Some(.Nil))
+}
+
+@Test
+fun TestGeneratedBindingsRuntimeClassDbLifecycleWithStubProcs(t: ^testing.Test) {
+	let linBin = FindLocalLinBinary()
+	let pkgDir = FindLocalPkgDir()
+	if linBin == "" || pkgDir == "" { return }
+
+	let demoSource = """
+		@GodotClass(base = "Node2D")
+		@GodotSignal(name = "scored", params = "points:I64")
+		pub struct DemoPlayer {
+			@GodotExport
+			pub speed: F64 = 120.0
+		}
+
+		def DemoPlayer {
+			@GodotMethod
+			pub fun AddScore(var self, delta: I64) -> I64 {
+				delta
+			}
+		}
+		"""
+	let bundle = GenerateFromSource("src/demo_player.lin", demoSource, GeneratorOptions{ entrySymbol: "demo_gdext_init"; libName: "demo_game" })
+	t.Assert(!bundle.schema.HasErrors())
+
+	let tmp = t.TempDir().Replace("\\", "/")
+	let runDir = tmp + "/godot_mf1_runtime"
+	t.Assert(fs.EnsureDir(runDir + "/src").Ok() != .None)
+	let relPkg = RelPathFromDir(runDir, pkgDir)
+	let tomlSrc = """
+		[package]
+		name = "godot_mf1_runtime"
+		version = "0.1.0"
+		entry = "src"
+
+		[dependencies]
+		godot = { path = "__PKG_DIR__" }
+		""".Replace("__PKG_DIR__", relPkg)
+	t.Assert(fs.WriteText(runDir + "/lin.toml", tomlSrc).Ok() != .None)
+	t.Assert(fs.WriteText(runDir + "/src/godot_bindings.gen.lin", bundle.bindingsLin).Ok() != .None)
+
+	let runtimeTestSrc = """
+		@file:When(BuildTarget.IS_TEST)
+
+		import godot
+		import std.ffi
+		import std.testing
+
+		unsafe var gLog: ?List[String] = .None
+		unsafe var gNames: ?List[String] = .None
+
+		fun LogLine(s: String) {
+			unsafe {
+				if let .Some(l) = gLog {
+					l.Push(s)
+				}
+			}
+		}
+
+		fun LogContains(log: List[String], needle: String) -> Bool {
+			var i: I64 = 0
+			for i < log.Len() {
+				if log[i] == needle { return true }
+				i += 1
+			}
+			false
+		}
+
+		fun LogIndexOf(log: List[String], needle: String) -> I64 {
+			var i: I64 = 0
+			for i < log.Len() {
+				if log[i] == needle { return i }
+				i += 1
+			}
+			-1
+		}
+
+		fun AddName(src: *U8) -> U64 {
+			let value = unsafe ffi.StringFromC(src)
+			unsafe {
+				if let .Some(tbl) = gNames {
+					tbl.Push(value)
+					return tbl.Len() as U64
+				}
+			}
+			0u64
+		}
+
+		fun NameOf(ptr: ?*ffi.CVoid) -> String {
+			match ptr {
+				.Some(raw) => {
+					let p = raw as *U64
+					let h = unsafe p[0]
+					unsafe {
+						if let .Some(tbl) = gNames {
+							if h >= 1u64 && h <= tbl.Len() as U64 {
+								return tbl[(h - 1u64) as I64]
+							}
+						}
+					}
+					"?"
+				}
+				.None => "null"
+			}
+		}
+
+		fun StubSn(dest: *ffi.CVoid, src: *U8) {
+			let h = AddName(src)
+			let p = dest as *U64
+			unsafe {
+				p[0] = h
+			}
+		}
+
+		fun StubStr(dest: *ffi.CVoid, src: *U8) {
+			let h = AddName(src)
+			let p = dest as *U64
+			unsafe {
+				p[0] = h
+			}
+		}
+
+		fun StubClass(_lib: ?*ffi.CVoid, cls: ?*ffi.CVoid, parent: ?*ffi.CVoid, _info: *godot.GDExtensionClassCreationInfo2) {
+			LogLine("class:" + NameOf(cls) + ":" + NameOf(parent))
+		}
+
+		fun StubMethod(_lib: ?*ffi.CVoid, cls: ?*ffi.CVoid, info: *godot.GDExtensionClassMethodInfo) {
+			let pName = unsafe info.name
+			LogLine("method:" + NameOf(cls) + ":" + NameOf(pName))
+		}
+
+		fun StubProp(_lib: ?*ffi.CVoid, cls: ?*ffi.CVoid, info: *godot.GDExtensionPropertyInfo, _setter: ?*ffi.CVoid, _getter: ?*ffi.CVoid) {
+			let pName = unsafe info.name
+			LogLine("property:" + NameOf(cls) + ":" + NameOf(pName))
+		}
+
+		fun StubSig(_lib: ?*ffi.CVoid, cls: ?*ffi.CVoid, name: ?*ffi.CVoid, _args: ?*godot.GDExtensionPropertyInfo, _count: I64) {
+			LogLine("signal:" + NameOf(cls) + ":" + NameOf(name))
+		}
+
+		fun StubUnreg(_lib: ?*ffi.CVoid, cls: ?*ffi.CVoid) {
+			LogLine("unreg:" + NameOf(cls))
+		}
+
+		fun StubLookup(namePtr: *U8) -> ?*ffi.CVoid {
+			let name = unsafe ffi.StringFromC(namePtr)
+			if name == godot.GDEXTENSION_PROC_STRING_NAME_NEW_UTF8 {
+				unsafe { return .Some(ffi.CFunc.Of(StubSn).Addr() as *ffi.CVoid) }
+			}
+			if name == godot.GDEXTENSION_PROC_STRING_NEW_UTF8 {
+				unsafe { return .Some(ffi.CFunc.Of(StubStr).Addr() as *ffi.CVoid) }
+			}
+			if name == godot.GDEXTENSION_PROC_CLASSDB_REGISTER_CLASS2 {
+				unsafe { return .Some(ffi.CFunc.Of(StubClass).Addr() as *ffi.CVoid) }
+			}
+			if name == godot.GDEXTENSION_PROC_CLASSDB_REGISTER_METHOD {
+				unsafe { return .Some(ffi.CFunc.Of(StubMethod).Addr() as *ffi.CVoid) }
+			}
+			if name == godot.GDEXTENSION_PROC_CLASSDB_REGISTER_PROPERTY {
+				unsafe { return .Some(ffi.CFunc.Of(StubProp).Addr() as *ffi.CVoid) }
+			}
+			if name == godot.GDEXTENSION_PROC_CLASSDB_REGISTER_SIGNAL {
+				unsafe { return .Some(ffi.CFunc.Of(StubSig).Addr() as *ffi.CVoid) }
+			}
+			if name == godot.GDEXTENSION_PROC_CLASSDB_UNREGISTER_CLASS {
+				unsafe { return .Some(ffi.CFunc.Of(StubUnreg).Addr() as *ffi.CVoid) }
+			}
+			.None
+		}
+
+		@Test
+		fun TestGeneratedLifecycleCallsClassDb(t: ^testing.Test) {
+			let log: List[String] = []
+			let names: List[String] = []
+			unsafe {
+				gLog = .Some(log)
+				gNames = .Some(names)
+			}
+			let lib = unsafe ffi.AllocBytes(8)
+			var init = godot.GDExtensionInitialization{}
+			let ok = GdExtensionInit(.Some(ffi.CFunc.Of(StubLookup)), .Some(lib), unsafe &init)
+			t.Equal(ok, 1u8)
+			let noUserdata: ?*ffi.CVoid = .None
+			match init.initialize {
+				.Some(cb) => unsafe { cb.Call(noUserdata, godot.GDEXTENSION_INITIALIZATION_SCENE) }
+				.None => t.Assert(false)
+			}
+			match init.deinitialize {
+				.Some(cb) => unsafe { cb.Call(noUserdata, godot.GDEXTENSION_INITIALIZATION_SCENE) }
+				.None => t.Assert(false)
+			}
+			t.Assert(LogContains(log, "class:DemoPlayer:Node2D"))
+			t.Assert(LogContains(log, "method:DemoPlayer:add_score"))
+			t.Assert(LogContains(log, "property:DemoPlayer:speed"))
+			t.Assert(LogContains(log, "signal:DemoPlayer:scored"))
+			t.Assert(LogContains(log, "unreg:DemoPlayer"))
+			let classIdx = LogIndexOf(log, "class:DemoPlayer:Node2D")
+			let unregIdx = LogIndexOf(log, "unreg:DemoPlayer")
+			t.Assert(classIdx >= 0 && unregIdx > classIdx)
+			unsafe {
+				ffi.Free(lib)
+			}
+		}
+		"""
+	t.Assert(fs.WriteText(runDir + "/src/mf1_runtime_test.lin", runtimeTestSrc).Ok() != .None)
+	let cmd = BuildLinTestCommand(linBin, runDir)
+	t.Equal(os.RunCmd(cmd), 0, "generated bindings must call ClassDB register/unregister via stub procs at runtime")
 }

@@ -1,0 +1,425 @@
+//! Real Godot 4 ClassDB registration wrappers resolving GDExtension interface procs via `GDExtensionInterface.Proc`.
+
+import std.ffi
+import std.strings
+
+// --- Godot GDExtension ClassDB Proc Names ---
+
+pub const GDEXTENSION_PROC_STRING_NAME_NEW_UTF8: String = "string_name_new_with_utf8_chars"
+pub const GDEXTENSION_PROC_STRING_NEW_UTF8: String = "string_new_with_utf8_chars"
+pub const GDEXTENSION_PROC_CLASSDB_REGISTER_CLASS2: String = "classdb_register_extension_class2"
+pub const GDEXTENSION_PROC_CLASSDB_REGISTER_METHOD: String = "classdb_register_extension_class_method"
+pub const GDEXTENSION_PROC_CLASSDB_REGISTER_PROPERTY: String = "classdb_register_extension_class_property"
+pub const GDEXTENSION_PROC_CLASSDB_REGISTER_SIGNAL: String = "classdb_register_extension_class_signal"
+pub const GDEXTENSION_PROC_CLASSDB_UNREGISTER_CLASS: String = "classdb_unregister_extension_class"
+
+// Godot `String` / `StringName` objects are pointer-sized; allocate extra headroom for placement-new.
+const RAW_GODOT_STRING_BYTES: I64 = 24
+
+fun ResolveProc[F](iface: GDExtensionInterface, name: String) -> Result[ffi.CFunc[F], String] {
+	match iface.Proc(name) {
+		.Some(raw) => .Ok(unsafe raw as ffi.CFunc[F])
+		.None => .Err("missing Godot GDExtension proc \"" + name + "\"")
+	}
+}
+
+/// Cached Godot ClassDB registration/unregistration entry points resolved from `GDExtensionInterface`.
+pub struct GDExtensionClassDB {
+	pub iface: GDExtensionInterface
+	pub stringNameNewUtf8: ffi.CFunc[(*ffi.CVoid, *U8) -> Unit]
+	pub stringNewUtf8: ffi.CFunc[(*ffi.CVoid, *U8) -> Unit]
+	pub registerClass2: ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid, ?*ffi.CVoid, *GDExtensionClassCreationInfo2) -> Unit]
+	pub registerMethod: ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid, *GDExtensionClassMethodInfo) -> Unit]
+	pub registerProperty: ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid, *GDExtensionPropertyInfo, ?*ffi.CVoid, ?*ffi.CVoid) -> Unit]
+	pub registerSignal: ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid, ?*ffi.CVoid, ?*GDExtensionPropertyInfo, I64) -> Unit]
+	pub unregisterClass: ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid) -> Unit]
+}
+
+struct PropertyInfoAlloc {
+	name: *ffi.CVoid
+	className: *ffi.CVoid
+	hintString: *ffi.CVoid
+	info: GDExtensionPropertyInfo
+}
+
+def GDExtensionClassDB {
+	/// Resolves all ClassDB and string-construction procs through `iface.Proc`.
+	/// Returns an error naming the first missing proc, or if `getProcAddress` / `library` is null.
+	pub fun New(iface: GDExtensionInterface) -> Result[GDExtensionClassDB, String] {
+		var hasLookup = false
+		match iface.getProcAddress {
+			.Some(_) => {
+				hasLookup = true
+			}
+			.None => {
+				hasLookup = false
+			}
+		}
+		if !hasLookup {
+			return .Err("missing Godot GDExtension getProcAddress callback")
+		}
+		var hasLibrary = false
+		match iface.library {
+			.Some(_) => {
+				hasLibrary = true
+			}
+			.None => {
+				hasLibrary = false
+			}
+		}
+		if !hasLibrary { return .Err("missing Godot GDExtension library pointer") }
+
+		let stringNameNewUtf8 = match ResolveProc[(*ffi.CVoid, *U8) -> Unit](iface, GDEXTENSION_PROC_STRING_NAME_NEW_UTF8) {
+			.Ok(f) => f
+			.Err(e) => return .Err(e)
+		}
+		let stringNewUtf8 = match ResolveProc[(*ffi.CVoid, *U8) -> Unit](iface, GDEXTENSION_PROC_STRING_NEW_UTF8) {
+			.Ok(f) => f
+			.Err(e) => return .Err(e)
+		}
+		let registerClass2 = match ResolveProc[(?*ffi.CVoid, ?*ffi.CVoid, ?*ffi.CVoid, *GDExtensionClassCreationInfo2) -> Unit](iface, GDEXTENSION_PROC_CLASSDB_REGISTER_CLASS2) {
+			.Ok(f) => f
+			.Err(e) => return .Err(e)
+		}
+		let registerMethod = match ResolveProc[(?*ffi.CVoid, ?*ffi.CVoid, *GDExtensionClassMethodInfo) -> Unit](iface, GDEXTENSION_PROC_CLASSDB_REGISTER_METHOD) {
+			.Ok(f) => f
+			.Err(e) => return .Err(e)
+		}
+		let registerProperty = match ResolveProc[(?*ffi.CVoid, ?*ffi.CVoid, *GDExtensionPropertyInfo, ?*ffi.CVoid, ?*ffi.CVoid) -> Unit](iface, GDEXTENSION_PROC_CLASSDB_REGISTER_PROPERTY) {
+			.Ok(f) => f
+			.Err(e) => return .Err(e)
+		}
+		let registerSignal = match ResolveProc[(?*ffi.CVoid, ?*ffi.CVoid, ?*ffi.CVoid, ?*GDExtensionPropertyInfo, I64) -> Unit](iface, GDEXTENSION_PROC_CLASSDB_REGISTER_SIGNAL) {
+			.Ok(f) => f
+			.Err(e) => return .Err(e)
+		}
+		let unregisterClass = match ResolveProc[(?*ffi.CVoid, ?*ffi.CVoid) -> Unit](iface, GDEXTENSION_PROC_CLASSDB_UNREGISTER_CLASS) {
+			.Ok(f) => f
+			.Err(e) => return .Err(e)
+		}
+
+		.Ok(GDExtensionClassDB{
+			iface: iface
+			stringNameNewUtf8: stringNameNewUtf8
+			stringNewUtf8: stringNewUtf8
+			registerClass2: registerClass2
+			registerMethod: registerMethod
+			registerProperty: registerProperty
+			registerSignal: registerSignal
+			unregisterClass: unregisterClass
+		})
+	}
+
+	fun AllocRawString(self) -> *ffi.CVoid {
+		unsafe ffi.AllocBytes(RAW_GODOT_STRING_BYTES)
+	}
+
+	fun FreeRawString(self, ptr: *ffi.CVoid) {
+		unsafe ffi.Free(ptr)
+	}
+
+	fun NewRawStringName(self, value: String) -> *ffi.CVoid {
+		let storage = self.AllocRawString()
+		let cstr = unsafe ffi.ToCString(value)
+		unsafe {
+			self.stringNameNewUtf8.Call(storage, cstr)
+			ffi.Free(cstr as *ffi.CVoid)
+		}
+		storage
+	}
+
+	fun NewRawString(self, value: String) -> *ffi.CVoid {
+		let storage = self.AllocRawString()
+		let cstr = unsafe ffi.ToCString(value)
+		unsafe {
+			self.stringNewUtf8.Call(storage, cstr)
+			ffi.Free(cstr as *ffi.CVoid)
+		}
+		storage
+	}
+
+	fun MakePropertyInfo(self, name: String, variantType: GDExtensionVariantType, hint: U32, hintString: String, usage: U32) -> PropertyInfoAlloc {
+		let namePtr = self.NewRawStringName(name)
+		let classPtr = self.NewRawStringName("")
+		let hintPtr = self.NewRawString(hintString)
+		PropertyInfoAlloc{
+			name: namePtr
+			className: classPtr
+			hintString: hintPtr
+			info: GDExtensionPropertyInfo{
+				typ: variantType.ToCode()
+				name: .Some(namePtr)
+				className: .Some(classPtr)
+				hint: hint
+				hintString: .Some(hintPtr)
+				usage: usage
+			}
+		}
+	}
+
+	fun FreePropertyInfoAlloc(self, alloc: PropertyInfoAlloc) {
+		self.FreeRawString(alloc.name)
+		self.FreeRawString(alloc.className)
+		self.FreeRawString(alloc.hintString)
+	}
+
+	/// Registers a class in Godot's real `ClassDB` through `classdb_register_extension_class2`.
+	pub fun RegisterClass(self, className: String, baseClass: String, isTool: Bool) -> Unit ! String {
+		_ = isTool
+		if className.Trim().Len() == 0 { return .Err("class name must not be empty") }
+		if baseClass.Trim().Len() == 0 {
+			return .Err("base class name must not be empty")
+		}
+		let classPtr = self.NewRawStringName(className)
+		let parentPtr = self.NewRawStringName(baseClass)
+		var creationInfo = GDExtensionClassCreationInfo2{ isVirtual: 0u8; isAbstract: 0u8; isExposed: 1u8 }
+		unsafe {
+			self.registerClass2.Call(self.iface.library, .Some(classPtr), .Some(parentPtr), &creationInfo)
+		}
+		self.FreeRawString(classPtr)
+		self.FreeRawString(parentPtr)
+		.Ok(.())
+	}
+
+	/// Registers a method on `className` through `classdb_register_extension_class_method`.
+	pub fun RegisterMethod(self, className: String, method: RegisteredMethod) -> Unit ! String {
+		if className.Trim().Len() == 0 { return .Err("class name must not be empty") }
+		if method.name.Trim().Len() == 0 {
+			return .Err("method name must not be empty")
+		}
+		let classPtr = self.NewRawStringName(className)
+		let methodNamePtr = self.NewRawStringName(method.name)
+		let hasRet = method.returnType != .Nil
+		var retAlloc = self.MakePropertyInfo("return", method.returnType, GDEXTENSION_PROPERTY_HINT_NONE, "", GDEXTENSION_PROPERTY_USAGE_DEFAULT)
+		let allocs: List[PropertyInfoAlloc] = [retAlloc]
+		let argInfos: List[GDExtensionPropertyInfo] = []
+		var argIndex: I64 = 0
+		for argType in method.paramTypes {
+			let alloc = self.MakePropertyInfo("arg" + I64ToString(argIndex), argType, GDEXTENSION_PROPERTY_HINT_NONE, "", GDEXTENSION_PROPERTY_USAGE_DEFAULT)
+			allocs.Push(alloc)
+			argInfos.Push(alloc.info)
+			argIndex += 1
+		}
+		var methodInfo = GDExtensionClassMethodInfo{
+			name: .Some(methodNamePtr)
+			callFunc: .None
+			ptrcallFunc: .None
+			methodFlags: method.flags
+			hasReturnValue: if hasRet { 1u8 } else { 0u8 }
+			returnValueInfo: .None
+			returnValueMetadata: 0 as I32
+			argumentCount: argInfos.Len() as U32
+			argumentsInfo: .None
+			argumentsMetadata: .None
+			defaultArgumentCount: 0u32
+			defaultArguments: .None
+		}
+		if hasRet {
+			methodInfo.returnValueInfo = .Some(unsafe &retAlloc.info)
+		}
+		if argInfos.Len() > 0 {
+			fixed (argInfos) {
+				let argsPtr = unsafe argInfos.AsPtr()
+				methodInfo.argumentsInfo = .Some(argsPtr)
+				unsafe {
+					self.registerMethod.Call(self.iface.library, .Some(classPtr), &methodInfo)
+				}
+			}
+		} else {
+			unsafe {
+				self.registerMethod.Call(self.iface.library, .Some(classPtr), &methodInfo)
+			}
+		}
+		for alloc in allocs {
+			self.FreePropertyInfoAlloc(alloc)
+		}
+		self.FreeRawString(classPtr)
+		self.FreeRawString(methodNamePtr)
+		.Ok(.())
+	}
+
+	/// Registers a property on `className` through `classdb_register_extension_class_property`.
+	pub fun RegisterProperty(self, className: String, prop: RegisteredProperty) -> Unit ! String {
+		if className.Trim().Len() == 0 { return .Err("class name must not be empty") }
+		if prop.name.Trim().Len() == 0 {
+			return .Err("property name must not be empty")
+		}
+		let classPtr = self.NewRawStringName(className)
+		var alloc = self.MakePropertyInfo(prop.name, prop.typ, prop.hint, prop.hintString, prop.usage)
+		let setterPtr = self.NewRawStringName(prop.setter)
+		let getterPtr = self.NewRawStringName(prop.getter)
+		unsafe {
+			self.registerProperty.Call(self.iface.library, .Some(classPtr), &alloc.info, .Some(setterPtr), .Some(getterPtr))
+		}
+		self.FreePropertyInfoAlloc(alloc)
+		self.FreeRawString(setterPtr)
+		self.FreeRawString(getterPtr)
+		self.FreeRawString(classPtr)
+		.Ok(.())
+	}
+
+	/// Registers a signal on `className` through `classdb_register_extension_class_signal`.
+	pub fun RegisterSignal(self, className: String, sig: RegisteredSignal) -> Unit ! String {
+		if className.Trim().Len() == 0 { return .Err("class name must not be empty") }
+		if sig.name.Trim().Len() == 0 { return .Err("signal name must not be empty") }
+		if sig.paramNames.Len() != sig.paramTypes.Len() {
+			return .Err("signal parameter names and types length mismatch on \"" + sig.name + "\"")
+		}
+		let classPtr = self.NewRawStringName(className)
+		let signalPtr = self.NewRawStringName(sig.name)
+		let allocs: List[PropertyInfoAlloc] = []
+		let argInfos: List[GDExtensionPropertyInfo] = []
+		var i: I64 = 0
+		for i < sig.paramTypes.Len() {
+			let rawName = sig.paramNames[i].Trim()
+			let paramName = if rawName.Len() > 0 { rawName } else { "arg" + I64ToString(i) }
+			let alloc = self.MakePropertyInfo(paramName, sig.paramTypes[i], GDEXTENSION_PROPERTY_HINT_NONE, "", GDEXTENSION_PROPERTY_USAGE_DEFAULT)
+			allocs.Push(alloc)
+			argInfos.Push(alloc.info)
+			i += 1
+		}
+		let argCount = argInfos.Len() as I64
+		if argCount > 0 {
+			fixed (argInfos) {
+				let argsPtr = unsafe argInfos.AsPtr()
+				unsafe {
+					self.registerSignal.Call(self.iface.library, .Some(classPtr), .Some(signalPtr), .Some(argsPtr), argCount)
+				}
+			}
+		} else {
+			unsafe {
+				self.registerSignal.Call(self.iface.library, .Some(classPtr), .Some(signalPtr), .None, 0 as I64)
+			}
+		}
+		for alloc in allocs {
+			self.FreePropertyInfoAlloc(alloc)
+		}
+		self.FreeRawString(classPtr)
+		self.FreeRawString(signalPtr)
+		.Ok(.())
+	}
+
+	/// Unregisters `className` from Godot's real `ClassDB` through `classdb_unregister_extension_class`.
+	pub fun UnregisterClass(self, className: String) -> Unit ! String {
+		if className.Trim().Len() == 0 { return .Err("class name must not be empty") }
+		let classPtr = self.NewRawStringName(className)
+		unsafe {
+			self.unregisterClass.Call(self.iface.library, .Some(classPtr))
+		}
+		self.FreeRawString(classPtr)
+		.Ok(.())
+	}
+
+	fun RegisterRegisteredClass(self, cls: RegisteredClass) -> Unit ! String {
+		match self.RegisterClass(cls.name, cls.baseClass, cls.isTool) {
+			.Ok(_) => {}
+			.Err(e) => return .Err(e)
+		}
+		for method in cls.methods {
+			match self.RegisterMethod(cls.name, method) {
+				.Ok(_) => {}
+				.Err(e) => return .Err(e)
+			}
+		}
+		for prop in cls.properties {
+			match self.RegisterProperty(cls.name, prop) {
+				.Ok(_) => {}
+				.Err(e) => return .Err(e)
+			}
+		}
+		for sig in cls.signals {
+			match self.RegisterSignal(cls.name, sig) {
+				.Ok(_) => {}
+				.Err(e) => return .Err(e)
+			}
+		}
+		.Ok(.())
+	}
+
+	/// Registers every class/member from an `ExtensionRegistry` with Godot's real `ClassDB`.
+	/// Parent extension classes are registered before their subclasses.
+	pub fun RegisterRegistry(self, reg: ExtensionRegistry) -> Unit ! String {
+		var pending: List[RegisteredClass] = []
+		for cls in reg.classes {
+			pending.Push(cls)
+		}
+		for pending.Len() > 0 {
+			var next: List[RegisteredClass] = []
+			var progressed = false
+			for cls in pending {
+				var parentPending = false
+				for other in pending {
+					if other.name != cls.name && other.name == cls.baseClass {
+						parentPending = true
+						break
+					}
+				}
+				if parentPending {
+					next.Push(cls)
+					continue
+				}
+				match self.RegisterRegisteredClass(cls) {
+					.Ok(_) => {}
+					.Err(e) => return .Err(e)
+				}
+				progressed = true
+			}
+			if !progressed {
+				// Cycle in declared base classes: fall back to declaration order.
+				for cls in pending {
+					match self.RegisterRegisteredClass(cls) {
+						.Ok(_) => {}
+						.Err(e) => return .Err(e)
+					}
+				}
+				return .Ok(.())
+			}
+			pending = next
+		}
+		.Ok(.())
+	}
+
+	/// Unregisters every class from an `ExtensionRegistry`; subclasses are removed before their parents.
+	pub fun UnregisterRegistry(self, reg: ExtensionRegistry) -> Unit ! String {
+		var remaining: List[RegisteredClass] = []
+		for cls in reg.classes {
+			remaining.Push(cls)
+		}
+		for remaining.Len() > 0 {
+			var next: List[RegisteredClass] = []
+			var progressed = false
+			for cls in remaining {
+				var hasChild = false
+				for other in remaining {
+					if other.name != cls.name && other.baseClass == cls.name {
+						hasChild = true
+						break
+					}
+				}
+				if hasChild {
+					next.Push(cls)
+					continue
+				}
+				match self.UnregisterClass(cls.name) {
+					.Ok(_) => {}
+					.Err(e) => return .Err(e)
+				}
+				progressed = true
+			}
+			if !progressed {
+				// Cycle in declared base classes: fall back to reverse declaration order.
+				var j = remaining.Len() - 1
+				for j >= 0 {
+					match self.UnregisterClass(remaining[j].name) {
+						.Ok(_) => {}
+						.Err(e) => return .Err(e)
+					}
+					j -= 1
+				}
+				return .Ok(.())
+			}
+			remaining = next
+		}
+		.Ok(.())
+	}
+}
