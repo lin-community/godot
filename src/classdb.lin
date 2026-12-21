@@ -7,11 +7,14 @@ import std.strings
 
 pub const GDEXTENSION_PROC_STRING_NAME_NEW_UTF8: String = "string_name_new_with_utf8_chars"
 pub const GDEXTENSION_PROC_STRING_NEW_UTF8: String = "string_new_with_utf8_chars"
+pub const GDEXTENSION_PROC_VARIANT_GET_PTR_DESTRUCTOR: String = "variant_get_ptr_destructor"
 pub const GDEXTENSION_PROC_CLASSDB_REGISTER_CLASS2: String = "classdb_register_extension_class2"
 pub const GDEXTENSION_PROC_CLASSDB_REGISTER_METHOD: String = "classdb_register_extension_class_method"
 pub const GDEXTENSION_PROC_CLASSDB_REGISTER_PROPERTY: String = "classdb_register_extension_class_property"
 pub const GDEXTENSION_PROC_CLASSDB_REGISTER_SIGNAL: String = "classdb_register_extension_class_signal"
 pub const GDEXTENSION_PROC_CLASSDB_UNREGISTER_CLASS: String = "classdb_unregister_extension_class"
+
+pub const GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE: I32 = 0 as I32
 
 // Godot `String` / `StringName` objects are pointer-sized; allocate extra headroom for placement-new.
 const RAW_GODOT_STRING_BYTES: I64 = 24
@@ -28,6 +31,8 @@ pub struct GDExtensionClassDB {
 	pub iface: GDExtensionInterface
 	pub stringNameNewUtf8: ffi.CFunc[(*ffi.CVoid, *U8) -> Unit]
 	pub stringNewUtf8: ffi.CFunc[(*ffi.CVoid, *U8) -> Unit]
+	pub stringDestructor: ?ffi.CFunc[(*ffi.CVoid) -> Unit] = .None
+	pub stringNameDestructor: ?ffi.CFunc[(*ffi.CVoid) -> Unit] = .None
 	pub registerClass2: ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid, ?*ffi.CVoid, *GDExtensionClassCreationInfo2) -> Unit]
 	pub registerMethod: ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid, *GDExtensionClassMethodInfo) -> Unit]
 	pub registerProperty: ffi.CFunc[(?*ffi.CVoid, ?*ffi.CVoid, *GDExtensionPropertyInfo, ?*ffi.CVoid, ?*ffi.CVoid) -> Unit]
@@ -98,10 +103,32 @@ def GDExtensionClassDB {
 			.Err(e) => return .Err(e)
 		}
 
+		var stringDestructor: ?ffi.CFunc[(*ffi.CVoid) -> Unit] = .None
+		var stringNameDestructor: ?ffi.CFunc[(*ffi.CVoid) -> Unit] = .None
+		match ResolveProc[(I32) -> ?*ffi.CVoid](iface, GDEXTENSION_PROC_VARIANT_GET_PTR_DESTRUCTOR) {
+			.Ok(getPtrDestructor) => {
+				match unsafe getPtrDestructor.Call(GDExtensionVariantType.String.ToCode()) {
+					.Some(raw) => {
+						stringDestructor = .Some(unsafe raw as ffi.CFunc[(*ffi.CVoid) -> Unit])
+					}
+					.None => {}
+				}
+				match unsafe getPtrDestructor.Call(GDExtensionVariantType.StringName.ToCode()) {
+					.Some(raw) => {
+						stringNameDestructor = .Some(unsafe raw as ffi.CFunc[(*ffi.CVoid) -> Unit])
+					}
+					.None => {}
+				}
+			}
+			.Err(_) => {}
+		}
+
 		.Ok(GDExtensionClassDB{
 			iface: iface
 			stringNameNewUtf8: stringNameNewUtf8
 			stringNewUtf8: stringNewUtf8
+			stringDestructor: stringDestructor
+			stringNameDestructor: stringNameDestructor
 			registerClass2: registerClass2
 			registerMethod: registerMethod
 			registerProperty: registerProperty
@@ -115,6 +142,16 @@ def GDExtensionClassDB {
 	}
 
 	fun FreeRawString(self, ptr: *ffi.CVoid) {
+		if let .Some(dtor) = self.stringDestructor {
+			unsafe dtor.Call(ptr)
+		}
+		unsafe ffi.Free(ptr)
+	}
+
+	fun FreeRawStringName(self, ptr: *ffi.CVoid) {
+		if let .Some(dtor) = self.stringNameDestructor {
+			unsafe dtor.Call(ptr)
+		}
 		unsafe ffi.Free(ptr)
 	}
 
@@ -158,8 +195,8 @@ def GDExtensionClassDB {
 	}
 
 	fun FreePropertyInfoAlloc(self, alloc: PropertyInfoAlloc) {
-		self.FreeRawString(alloc.name)
-		self.FreeRawString(alloc.className)
+		self.FreeRawStringName(alloc.name)
+		self.FreeRawStringName(alloc.className)
 		self.FreeRawString(alloc.hintString)
 	}
 
@@ -176,8 +213,8 @@ def GDExtensionClassDB {
 		unsafe {
 			self.registerClass2.Call(self.iface.library, .Some(classPtr), .Some(parentPtr), &creationInfo)
 		}
-		self.FreeRawString(classPtr)
-		self.FreeRawString(parentPtr)
+		self.FreeRawStringName(classPtr)
+		self.FreeRawStringName(parentPtr)
 		.Ok(.())
 	}
 
@@ -193,11 +230,13 @@ def GDExtensionClassDB {
 		var retAlloc = self.MakePropertyInfo("return", method.returnType, GDEXTENSION_PROPERTY_HINT_NONE, "", GDEXTENSION_PROPERTY_USAGE_DEFAULT)
 		let allocs: List[PropertyInfoAlloc] = [retAlloc]
 		let argInfos: List[GDExtensionPropertyInfo] = []
+		let argMetadatas: List[I32] = []
 		var argIndex: I64 = 0
 		for argType in method.paramTypes {
 			let alloc = self.MakePropertyInfo("arg" + I64ToString(argIndex), argType, GDEXTENSION_PROPERTY_HINT_NONE, "", GDEXTENSION_PROPERTY_USAGE_DEFAULT)
 			allocs.Push(alloc)
 			argInfos.Push(alloc.info)
+			argMetadatas.Push(GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE)
 			argIndex += 1
 		}
 		var methodInfo = GDExtensionClassMethodInfo{
@@ -207,7 +246,7 @@ def GDExtensionClassDB {
 			methodFlags: method.flags
 			hasReturnValue: if hasRet { 1u8 } else { 0u8 }
 			returnValueInfo: .None
-			returnValueMetadata: 0 as I32
+			returnValueMetadata: GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE
 			argumentCount: argInfos.Len() as U32
 			argumentsInfo: .None
 			argumentsMetadata: .None
@@ -219,10 +258,14 @@ def GDExtensionClassDB {
 		}
 		if argInfos.Len() > 0 {
 			fixed (argInfos) {
-				let argsPtr = unsafe argInfos.AsPtr()
-				methodInfo.argumentsInfo = .Some(argsPtr)
-				unsafe {
-					self.registerMethod.Call(self.iface.library, .Some(classPtr), &methodInfo)
+				fixed (argMetadatas) {
+					let argsPtr = unsafe argInfos.AsPtr()
+					let metaPtr = unsafe argMetadatas.AsPtr()
+					methodInfo.argumentsInfo = .Some(argsPtr)
+					methodInfo.argumentsMetadata = .Some(metaPtr)
+					unsafe {
+						self.registerMethod.Call(self.iface.library, .Some(classPtr), &methodInfo)
+					}
 				}
 			}
 		} else {
@@ -233,8 +276,8 @@ def GDExtensionClassDB {
 		for alloc in allocs {
 			self.FreePropertyInfoAlloc(alloc)
 		}
-		self.FreeRawString(classPtr)
-		self.FreeRawString(methodNamePtr)
+		self.FreeRawStringName(classPtr)
+		self.FreeRawStringName(methodNamePtr)
 		.Ok(.())
 	}
 
@@ -252,9 +295,9 @@ def GDExtensionClassDB {
 			self.registerProperty.Call(self.iface.library, .Some(classPtr), &alloc.info, .Some(setterPtr), .Some(getterPtr))
 		}
 		self.FreePropertyInfoAlloc(alloc)
-		self.FreeRawString(setterPtr)
-		self.FreeRawString(getterPtr)
-		self.FreeRawString(classPtr)
+		self.FreeRawStringName(setterPtr)
+		self.FreeRawStringName(getterPtr)
+		self.FreeRawStringName(classPtr)
 		.Ok(.())
 	}
 
@@ -294,8 +337,8 @@ def GDExtensionClassDB {
 		for alloc in allocs {
 			self.FreePropertyInfoAlloc(alloc)
 		}
-		self.FreeRawString(classPtr)
-		self.FreeRawString(signalPtr)
+		self.FreeRawStringName(classPtr)
+		self.FreeRawStringName(signalPtr)
 		.Ok(.())
 	}
 
@@ -306,7 +349,7 @@ def GDExtensionClassDB {
 		unsafe {
 			self.unregisterClass.Call(self.iface.library, .Some(classPtr))
 		}
-		self.FreeRawString(classPtr)
+		self.FreeRawStringName(classPtr)
 		.Ok(.())
 	}
 

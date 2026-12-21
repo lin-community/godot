@@ -137,6 +137,15 @@ unsafe var gStubLog: ?List[String] = .None
 unsafe var gStubStrings: ?List[String] = .None
 unsafe var gStubSkipProc: String = ""
 unsafe var gStubExpectedLib: U64 = 0u64
+unsafe var gStubEnableDestructorProc: Bool = false
+unsafe var gStubStringAllocs: I64 = 0
+unsafe var gStubStringDestroys: I64 = 0
+unsafe var gStubStringNameAllocs: I64 = 0
+unsafe var gStubStringNameDestroys: I64 = 0
+unsafe var gStubDestructorTypeMismatch: I64 = 0
+unsafe var gStubLastMethodMetaNonNull: Bool = false
+unsafe var gStubLastMethodMetaAllNone: Bool = false
+unsafe var gStubLastMethodMetaChecked: I64 = 0
 
 fun StubReset() {
 	let log: List[String] = []
@@ -146,6 +155,15 @@ fun StubReset() {
 		gStubStrings = .Some(strings)
 		gStubSkipProc = ""
 		gStubExpectedLib = 0u64
+		gStubEnableDestructorProc = false
+		gStubStringAllocs = 0
+		gStubStringDestroys = 0
+		gStubStringNameAllocs = 0
+		gStubStringNameDestroys = 0
+		gStubDestructorTypeMismatch = 0
+		gStubLastMethodMetaNonNull = false
+		gStubLastMethodMetaAllNone = false
+		gStubLastMethodMetaChecked = 0
 	}
 }
 
@@ -194,6 +212,8 @@ fun StubStringNameNewUtf8(dest: *ffi.CVoid, src: *U8) {
 	let p = dest as *U64
 	unsafe {
 		p[0] = handle
+		p[1] = 2u64
+		gStubStringNameAllocs += 1
 	}
 }
 
@@ -202,7 +222,45 @@ fun StubStringNewUtf8(dest: *ffi.CVoid, src: *U8) {
 	let p = dest as *U64
 	unsafe {
 		p[0] = handle
+		p[1] = 1u64
+		gStubStringAllocs += 1
 	}
+}
+
+fun StubDestroyString(ptr: *ffi.CVoid) {
+	let p = ptr as *U64
+	unsafe {
+		if p[1] != 1u64 {
+			gStubDestructorTypeMismatch += 1
+		}
+		p[1] = 0u64
+		gStubStringDestroys += 1
+	}
+}
+
+fun StubDestroyStringName(ptr: *ffi.CVoid) {
+	let p = ptr as *U64
+	unsafe {
+		if p[1] != 2u64 {
+			gStubDestructorTypeMismatch += 1
+		}
+		p[1] = 0u64
+		gStubStringNameDestroys += 1
+	}
+}
+
+fun StubVariantGetPtrDestructor(variantType: I32) -> ?*ffi.CVoid {
+	if variantType == GDExtensionVariantType.String.ToCode() {
+		unsafe {
+			return .Some(ffi.CFunc.Of(StubDestroyString).Addr() as *ffi.CVoid)
+		}
+	}
+	if variantType == GDExtensionVariantType.StringName.ToCode() {
+		unsafe {
+			return .Some(ffi.CFunc.Of(StubDestroyStringName).Addr() as *ffi.CVoid)
+		}
+	}
+	.None
 }
 
 fun StubNameOf(ptr: ?*ffi.CVoid) -> String {
@@ -285,6 +343,31 @@ fun StubRegisterMethod(library: ?*ffi.CVoid, className: ?*ffi.CVoid, info: *GDEx
 		}
 		.None => {}
 	}
+	match unsafe info.argumentsMetadata {
+		.Some(metaPtr) => {
+			var allNone = true
+			var mi: I64 = 0
+			for mi < argc as I64 {
+				let val = unsafe metaPtr[mi]
+				if val != GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE {
+					allNone = false
+				}
+				mi += 1
+			}
+			unsafe {
+				gStubLastMethodMetaNonNull = true
+				gStubLastMethodMetaAllNone = allNone
+				gStubLastMethodMetaChecked = mi
+			}
+		}
+		.None => {
+			unsafe {
+				gStubLastMethodMetaNonNull = false
+				gStubLastMethodMetaAllNone = false
+				gStubLastMethodMetaChecked = 0
+			}
+		}
+	}
 	StubLogLine(line + "|lib=" + StubLibTag(library))
 }
 
@@ -333,6 +416,11 @@ fun StubClassDbProcLookup(namePtr: *U8) -> ?*ffi.CVoid {
 	if name == GDEXTENSION_PROC_STRING_NEW_UTF8 {
 		unsafe {
 			return .Some(ffi.CFunc.Of(StubStringNewUtf8).Addr() as *ffi.CVoid)
+		}
+	}
+	if name == GDEXTENSION_PROC_VARIANT_GET_PTR_DESTRUCTOR && unsafe gStubEnableDestructorProc {
+		unsafe {
+			return .Some(ffi.CFunc.Of(StubVariantGetPtrDestructor).Addr() as *ffi.CVoid)
 		}
 	}
 	if name == GDEXTENSION_PROC_CLASSDB_REGISTER_CLASS2 {
@@ -384,6 +472,8 @@ fun TestClassDBRegistrationWithStubProcTable(t: ^testing.Test) {
 			return
 		}
 	}
+	t.Assert(cdb.stringDestructor == .None)
+	t.Assert(cdb.stringNameDestructor == .None)
 
 	var reg = ExtensionRegistry.New("stub_ext")
 	t.Assert(reg.RegisterClassWithOptions("AlphaChild", "ZetaBase", false).Ok() != .None)
@@ -411,6 +501,86 @@ fun TestClassDBRegistrationWithStubProcTable(t: ^testing.Test) {
 	t.Equal(StubLogCount(), 7)
 	t.Equal(StubLogAt(5), "unregister|AlphaChild|lib=ok")
 	t.Equal(StubLogAt(6), "unregister|ZetaBase|lib=ok")
+
+	unsafe {
+		ffi.Free(lib)
+	}
+}
+
+@Test
+fun TestClassDBDestructorsAndArgumentsMetadata(t: ^testing.Test) {
+	StubReset()
+	let lib = unsafe ffi.AllocBytes(8)
+	unsafe {
+		gStubExpectedLib = lib as U64
+		gStubEnableDestructorProc = true
+	}
+	let iface = GDExtensionInterface.New(.Some(ffi.CFunc.Of(StubClassDbProcLookup)), .Some(lib))
+	t.Assert(iface.HasProc(GDEXTENSION_PROC_VARIANT_GET_PTR_DESTRUCTOR))
+
+	let cdb = match GDExtensionClassDB.New(iface) {
+		.Ok(db) => db
+		.Err(e) => {
+			t.Assert(false, e)
+			unsafe {
+				ffi.Free(lib)
+			}
+			return
+		}
+	}
+	t.Assert(cdb.stringDestructor != .None)
+	t.Assert(cdb.stringNameDestructor != .None)
+
+	// Register class, multi-arg method, zero-arg method, property with hintString, signals, and unregister.
+	match cdb.RegisterClass("Player", "Node2D", false) {
+		.Ok(_) => {}
+		.Err(e) => t.Assert(false, e)
+	}
+
+	// Method with parameters must pass non-null argumentsMetadata filled with NONE (0)
+	match cdb.RegisterMethod("Player", RegisteredMethod.New("move_to", [.Vector2, .Float, .Bool], .Int)) {
+		.Ok(_) => {}
+		.Err(e) => t.Assert(false, e)
+	}
+	t.Assert(unsafe gStubLastMethodMetaNonNull, "argumentsMetadata must be non-null when paramTypes.Len() > 0")
+	t.Assert(unsafe gStubLastMethodMetaAllNone, "every argumentsMetadata element must be GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE")
+	t.Equal(unsafe gStubLastMethodMetaChecked, 3)
+
+	// Zero-arg method keeps argumentsMetadata null
+	match cdb.RegisterMethod("Player", RegisteredMethod.New("reset", [], .Nil)) {
+		.Ok(_) => {}
+		.Err(e) => t.Assert(false, e)
+	}
+	t.Assert(!(unsafe gStubLastMethodMetaNonNull), "argumentsMetadata should be null when paramTypes.Len() == 0")
+
+	match cdb.RegisterProperty("Player", RegisteredProperty.New("speed", .Float, "get_speed", "set_speed").WithHint(1u32, "0,1000,1")) {
+		.Ok(_) => {}
+		.Err(e) => t.Assert(false, e)
+	}
+	match cdb.RegisterSignal("Player", RegisteredSignal.New("moved", ["pos", "speed"], [.Vector2, .Float])) {
+		.Ok(_) => {}
+		.Err(e) => t.Assert(false, e)
+	}
+	match cdb.RegisterSignal("Player", RegisteredSignal.New("stopped", [], [])) {
+		.Ok(_) => {}
+		.Err(e) => t.Assert(false, e)
+	}
+	match cdb.UnregisterClass("Player") {
+		.Ok(_) => {}
+		.Err(e) => t.Assert(false, e)
+	}
+
+	// Every native String and StringName allocation must invoke its exact matching destructor before free.
+	let strAllocs = unsafe gStubStringAllocs
+	let strDestroys = unsafe gStubStringDestroys
+	let snAllocs = unsafe gStubStringNameAllocs
+	let snDestroys = unsafe gStubStringNameDestroys
+	let mismatches = unsafe gStubDestructorTypeMismatch
+	t.Assert(strAllocs > 0)
+	t.Assert(snAllocs > 0)
+	t.Equal(strDestroys, strAllocs)
+	t.Equal(snDestroys, snAllocs)
+	t.Equal(mismatches, 0)
 
 	unsafe {
 		ffi.Free(lib)
