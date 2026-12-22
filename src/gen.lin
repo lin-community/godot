@@ -49,15 +49,24 @@ pub fun BuildGenOutput(snap: gen.Snapshot, opts: GeneratorOptions) -> gen.GenOut
 	let bundle = Generate(snap, opts)
 	var out = gen.GenOutput.New()
 	for d in bundle.schema.diagnostics {
-		if d.severity == "error" {
-			out.Error(d.file, d.line, d.message)
-		} else {
-			out.Warning(d.file, d.line, d.message)
+		match d.severity {
+			.Error => out.Error(d.file, d.line, d.message)
+			.Warning => out.Warning(d.file, d.line, d.message)
 		}
 	}
 	out.AddFile(bundle.bindingsFileName, bundle.bindingsLin)
 	out.AddFile(bundle.manifestFileName, bundle.manifest)
 	out
+}
+
+fun EmitToExitCode(out: gen.GenOutput, outputDir: String, diagOutPath: String) -> I64 {
+	match out.EmitTo(outputDir, diagOutPath) {
+		.Ok(status) => status.ExitCode()
+		.Err(e) => {
+			os.WriteStderr("godot: failed to emit generated output: " + e.ToString() + "\n")
+			1
+		}
+	}
 }
 
 /// Executes the Godot GDExtension generator against an explicit `std.gen.GenInput` context,
@@ -67,12 +76,12 @@ pub fun RunInput(inp: gen.GenInput, opts: GeneratorOptions) -> I64 {
 		.Ok(s) => s
 		.Err(e) => {
 			var errOut = gen.GenOutput.New()
-			errOut.Error("lin.toml", 1, e)
-			return errOut.EmitTo(inp.outputDir, inp.diagOutPath)
+			errOut.Error("lin.toml", 1, e.ToString())
+			return EmitToExitCode(errOut, inp.outputDir, inp.diagOutPath)
 		}
 	}
 	let out = BuildGenOutput(snap, opts)
-	out.EmitTo(inp.outputDir, inp.diagOutPath)
+	EmitToExitCode(out, inp.outputDir, inp.diagOutPath)
 }
 
 struct GodotCliConfig {
@@ -163,14 +172,29 @@ fun ApplyGodotEnvAndArgsOverrides(baseOpts: GeneratorOptions, args: List[String]
 /// Entrypoint helper for `lin.toml` `[[generators]]` (`phase = "sem"`) with custom default `GeneratorOptions`.
 /// Honors `LIN_GEN_*` compiler variables, `LIN_GODOT_*` overrides, and standalone CLI flags.
 pub fun RunCliWithOptions(defaultOpts: GeneratorOptions) -> I64 {
-	var inp = gen.ReadInput()
+	var inp = match gen.ReadInput() {
+		.Ok(v) => v
+		.Err(e) => {
+			os.WriteStderr("godot: failed to read generator input: " + e.ToString() + "\n")
+			return 1
+		}
+	}
 	let cfg = ApplyGodotEnvAndArgsOverrides(defaultOpts, os.Args())
 	if cfg.customOutDir.Len() > 0 {
 		inp.outputDir = cfg.customOutDir
 	}
 	if inp.snapshotJson.Len() == 0 && cfg.customSnapPath.Len() > 0 {
 		inp.snapshotPath = cfg.customSnapPath
-		inp.snapshotJson = fs.ReadText(cfg.customSnapPath).Ok() ?? ""
+		match fs.ReadText(cfg.customSnapPath) {
+			.Ok(s) => {
+				inp.snapshotJson = s
+			}
+			.Err(e) => {
+				var errOut = gen.GenOutput.New()
+				errOut.Error(cfg.customSnapPath, 1, "failed to read semantic snapshot \"" + cfg.customSnapPath + "\": " + e.ToString())
+				return EmitToExitCode(errOut, inp.outputDir, inp.diagOutPath)
+			}
+		}
 	}
 	RunInput(inp, cfg.opts)
 }

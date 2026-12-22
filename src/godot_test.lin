@@ -1,10 +1,13 @@
 @file:When(BuildTarget.IS_TEST)
 
+import core.ffi
 import core.math
-import std.ffi
+import std.alloc
+import std.ffi as sffi
 import std.fs
 import std.gen
 import std.os
+import std.process
 import std.strings
 import std.testing
 
@@ -53,41 +56,37 @@ fun StubProcLookup(_name: *U8) -> ?*ffi.CVoid {
 fun StubInitCb(_userdata: ?*ffi.CVoid, _level: I32) {
 }
 
-fun QuoteShellArg(s: String) -> String {
-	if os.HostOS() == "windows" { return "\"" + s + "\"" }
-	"'" + s + "'"
-}
-
-fun ShellPath(s: String) -> String {
-	if os.HostOS() == "windows" { return s.Replace("/", "\\") }
-	s
-}
-
-fun BuildLinCheckCommand(linBin: String, targetDir: String) -> String {
-	let cmd = QuoteShellArg(ShellPath(linBin)) + " check --deny-warnings " + QuoteShellArg(ShellPath(targetDir))
-	if os.HostOS() == "windows" {
-		// cmd.exe wraps `system()` through `cmd /c` and strips the outermost quotes,
-		// so quote the whole command when it starts with a quoted executable path.
-		return "\"" + cmd + "\""
+fun RunCommand(program: String, args: List[String]) -> I64 {
+	var cmd = process.Command.New(program)
+	cmd.Args(args.AsSlice())
+	match cmd.Status() {
+		.Ok(code) => code
+		.Err(e) => {
+			os.WriteStderr("godot test: process failed: " + e.ToString() + "\n")
+			-1
+		}
 	}
-	cmd
 }
 
-fun BuildLinTestCommand(linBin: String, targetDir: String) -> String {
-	let cmd = QuoteShellArg(ShellPath(linBin)) + " test --no-cache " + QuoteShellArg(ShellPath(targetDir))
-	if os.HostOS() == "windows" { return "\"" + cmd + "\"" }
-	cmd
+fun RunLinCheck(linBin: String, targetDir: String) -> I64 {
+	RunCommand(linBin, ["check", "--deny-warnings", targetDir])
+}
+
+fun RunLinTest(linBin: String, targetDir: String) -> I64 {
+	RunCommand(linBin, ["test", "--no-cache", targetDir])
 }
 
 fun FindLocalLinBinary() -> String {
-	let isWin = os.HostOS() == "windows"
+	let isWin = os.HostOs() == "windows"
 	let binName = if isWin { "lin.exe" } else { "lin" }
 	let envBin = os.Env("LIN_BIN").Trim()
 	if envBin.Len() > 0 && fs.Exists(envBin) { return envBin }
 	let linHome = os.Env("LIN_HOME").Trim()
 	if linHome.Len() > 0 {
-		let p = linHome + "/.lin/bin/" + binName
+		let p = linHome + "/bin/" + binName
 		if fs.Exists(p) { return p }
+		let p2 = linHome + "/.lin/bin/" + binName
+		if fs.Exists(p2) { return p2 }
 	}
 	if fs.Exists("./lin/.lin/bin/" + binName) { return "./lin/.lin/bin/" + binName }
 	if fs.Exists("../lin/.lin/bin/" + binName) {
@@ -99,6 +98,18 @@ fun FindLocalLinBinary() -> String {
 		if fs.Exists(hp) { return hp }
 	}
 	""
+}
+
+fun AllocStubLib() -> *ffi.CVoid {
+	unsafe {
+		alloc.Alloc[U8](8) as *ffi.CVoid
+	}
+}
+
+fun FreeStubLib(lib: *ffi.CVoid) {
+	unsafe {
+		alloc.Free(lib as *U8)
+	}
 }
 
 fun FindLocalPkgDir() -> String {
@@ -194,7 +205,7 @@ fun StubLogAt(index: I64) -> String {
 }
 
 fun StubCollectString(src: *U8) -> U64 {
-	let value = unsafe ffi.StringFromC(src)
+	let value = unsafe sffi.StringFromC(src)
 	unsafe {
 		match gStubStrings {
 			.Some(table) => {
@@ -404,7 +415,7 @@ fun StubUnregisterClass(library: ?*ffi.CVoid, className: ?*ffi.CVoid) {
 }
 
 fun StubClassDbProcLookup(namePtr: *U8) -> ?*ffi.CVoid {
-	let name = unsafe ffi.StringFromC(namePtr)
+	let name = unsafe sffi.StringFromC(namePtr)
 	unsafe {
 		if name == gStubSkipProc { return .None }
 	}
@@ -454,7 +465,7 @@ fun StubClassDbProcLookup(namePtr: *U8) -> ?*ffi.CVoid {
 @Test
 fun TestClassDBRegistrationWithStubProcTable(t: ^testing.Test) {
 	StubReset()
-	let lib = unsafe ffi.AllocBytes(8)
+	let lib = AllocStubLib()
 	unsafe {
 		gStubExpectedLib = lib as U64
 	}
@@ -467,7 +478,7 @@ fun TestClassDBRegistrationWithStubProcTable(t: ^testing.Test) {
 		.Err(e) => {
 			t.Assert(false, e)
 			unsafe {
-				ffi.Free(lib)
+				FreeStubLib(lib)
 			}
 			return
 		}
@@ -503,14 +514,14 @@ fun TestClassDBRegistrationWithStubProcTable(t: ^testing.Test) {
 	t.Equal(StubLogAt(6), "unregister|ZetaBase|lib=ok")
 
 	unsafe {
-		ffi.Free(lib)
+		FreeStubLib(lib)
 	}
 }
 
 @Test
 fun TestClassDBDestructorsAndArgumentsMetadata(t: ^testing.Test) {
 	StubReset()
-	let lib = unsafe ffi.AllocBytes(8)
+	let lib = AllocStubLib()
 	unsafe {
 		gStubExpectedLib = lib as U64
 		gStubEnableDestructorProc = true
@@ -523,7 +534,7 @@ fun TestClassDBDestructorsAndArgumentsMetadata(t: ^testing.Test) {
 		.Err(e) => {
 			t.Assert(false, e)
 			unsafe {
-				ffi.Free(lib)
+				FreeStubLib(lib)
 			}
 			return
 		}
@@ -583,14 +594,14 @@ fun TestClassDBDestructorsAndArgumentsMetadata(t: ^testing.Test) {
 	t.Equal(mismatches, 0)
 
 	unsafe {
-		ffi.Free(lib)
+		FreeStubLib(lib)
 	}
 }
 
 @Test
 fun TestClassDBFailureHandlingAndValidation(t: ^testing.Test) {
 	StubReset()
-	let lib = unsafe ffi.AllocBytes(8)
+	let lib = AllocStubLib()
 	unsafe {
 		gStubExpectedLib = lib as U64
 	}
@@ -667,7 +678,7 @@ fun TestClassDBFailureHandlingAndValidation(t: ^testing.Test) {
 	t.Equal(StubLogAt(1), "method|ValidClass|noop|flags=1|hasRet=0|argc=0|lib=ok")
 
 	unsafe {
-		ffi.Free(lib)
+		FreeStubLib(lib)
 	}
 }
 
@@ -940,7 +951,7 @@ fun TestSnapshotAndSourceCodegenGoldens(t: ^testing.Test) {
 
 	let code = bundle.bindingsLin
 	t.Assert(code.Contains("import godot"))
-	t.Assert(code.Contains("import std.ffi"))
+	t.Assert(code.Contains("import core.ffi"))
 	t.Assert(code.Contains("@Export(\"hero_gdext_init\")"))
 	t.Assert(code.Contains("reg.RegisterClassWithOptions(\"HeroNode\", \"Node2D\", true)"))
 	t.Assert(code.Contains("RegisteredProperty.New(\"move_speed\", .Float, \"get_move_speed\", \"set_move_speed\").WithHint(1u32, \"0,500,1\")"))
@@ -960,7 +971,7 @@ fun TestSnapshotAndSourceCodegenGoldens(t: ^testing.Test) {
 			modAlias: ""
 			file: "src/enemy.lin"
 			line: 4
-			vis: "pub"
+			vis: .Pub
 			attrs: [MakeAttr("GodotClass", [MakeNamedArg("base", "CharacterBody3D")]), MakeAttr("GodotSignal", [MakeNamedArg("name", "defeated")])]
 			typeParams: []
 			fields: [gen.FieldInfo{
@@ -968,7 +979,7 @@ fun TestSnapshotAndSourceCodegenGoldens(t: ^testing.Test) {
 				line: 6
 				typ: "Vector3"
 				resolvedType: "Vector3"
-				vis: "pub"
+				vis: .Pub
 				isLet: false
 				attrs: [MakeAttr("GodotExport", [])]
 			}]
@@ -981,7 +992,7 @@ fun TestSnapshotAndSourceCodegenGoldens(t: ^testing.Test) {
 			modAlias: ""
 			file: "src/enemy.lin"
 			line: 12
-			vis: "pub"
+			vis: .Pub
 			attrs: [MakeAttr("GodotMethod", [])]
 			typeParams: []
 			params: [gen.ParamInfo{
@@ -1051,7 +1062,7 @@ fun TestDiagnosticsAndStaleFileCleanup(t: ^testing.Test) {
 	let outDir = tmp + "/gen_out"
 	let diagPath = tmp + "/diag.txt"
 	let inp = gen.GenInput{
-		phase: "sem"
+		phase: .Sem
 		projectDir: "."
 		outputDir: outDir
 		inputs: []
@@ -1074,7 +1085,7 @@ fun TestDiagnosticsAndStaleFileCleanup(t: ^testing.Test) {
 
 	// Empty snapshot reports error diagnostic
 	let badInp = gen.GenInput{
-		phase: "sem"
+		phase: .Sem
 		projectDir: "."
 		outputDir: outDir
 		inputs: []
@@ -1163,8 +1174,7 @@ fun TestEndToEndStdGenAndGeneratedLinCompilesCleanly(t: ^testing.Test) {
 	t.Assert(fs.WriteText(appDir + "/src/player.lin", playerSrc).Ok() != .None)
 
 	// 1. Run `lin check --deny-warnings` on the user app to trigger `std.gen` (`phase = "sem"`)
-	let checkAppCmd = BuildLinCheckCommand(linBin, appDir)
-	t.Equal(os.RunCmd(checkAppCmd), 0, "std.gen phase=sem godot generator must pass lin check --deny-warnings")
+	t.Equal(RunLinCheck(linBin, appDir), 0, "std.gen phase=sem godot generator must pass lin check --deny-warnings")
 
 	let genLin = fs.ReadText(appDir + "/generated/godot/godot_bindings.gen.lin").Ok() ?? ""
 	let genManifest = fs.ReadText(appDir + "/generated/godot/demo_game.gdextension").Ok() ?? ""
@@ -1193,8 +1203,7 @@ fun TestEndToEndStdGenAndGeneratedLinCompilesCleanly(t: ^testing.Test) {
 	t.Assert(fs.WriteText(verifyDir + "/lin.toml", verifyToml).Ok() != .None)
 	t.Assert(fs.WriteText(verifyDir + "/src/godot_bindings.gen.lin", genLin).Ok() != .None)
 
-	let verifyCmd = BuildLinCheckCommand(linBin, verifyDir)
-	t.Equal(os.RunCmd(verifyCmd), 0, "generated godot_bindings.gen.lin must compile cleanly under lin check --deny-warnings")
+	t.Equal(RunLinCheck(linBin, verifyDir), 0, "generated godot_bindings.gen.lin must compile cleanly under lin check --deny-warnings")
 }
 
 @Test
@@ -1324,7 +1333,9 @@ fun TestGeneratedBindingsRuntimeClassDbLifecycleWithStubProcs(t: ^testing.Test) 
 		@file:When(BuildTarget.IS_TEST)
 
 		import godot
-		import std.ffi
+		import core.ffi
+		import std.alloc
+		import std.ffi as sffi
 		import std.testing
 
 		unsafe var gLog: ?List[String] = .None
@@ -1357,7 +1368,7 @@ fun TestGeneratedBindingsRuntimeClassDbLifecycleWithStubProcs(t: ^testing.Test) 
 		}
 
 		fun AddName(src: *U8) -> U64 {
-			let value = unsafe ffi.StringFromC(src)
+			let value = unsafe sffi.StringFromC(src)
 			unsafe {
 				if let .Some(tbl) = gNames {
 					tbl.Push(value)
@@ -1424,7 +1435,7 @@ fun TestGeneratedBindingsRuntimeClassDbLifecycleWithStubProcs(t: ^testing.Test) 
 		}
 
 		fun StubLookup(namePtr: *U8) -> ?*ffi.CVoid {
-			let name = unsafe ffi.StringFromC(namePtr)
+			let name = unsafe sffi.StringFromC(namePtr)
 			if name == godot.GDEXTENSION_PROC_STRING_NAME_NEW_UTF8 {
 				unsafe { return .Some(ffi.CFunc.Of(StubSn).Addr() as *ffi.CVoid) }
 			}
@@ -1457,7 +1468,7 @@ fun TestGeneratedBindingsRuntimeClassDbLifecycleWithStubProcs(t: ^testing.Test) 
 				gLog = .Some(log)
 				gNames = .Some(names)
 			}
-			let lib = unsafe ffi.AllocBytes(8)
+			let lib = unsafe alloc.Alloc[U8](8) as *ffi.CVoid
 			var init = godot.GDExtensionInitialization{}
 			let ok = GdExtensionInit(.Some(ffi.CFunc.Of(StubLookup)), .Some(lib), unsafe &init)
 			t.Equal(ok, 1u8)
@@ -1479,11 +1490,10 @@ fun TestGeneratedBindingsRuntimeClassDbLifecycleWithStubProcs(t: ^testing.Test) 
 			let unregIdx = LogIndexOf(log, "unreg:DemoPlayer")
 			t.Assert(classIdx >= 0 && unregIdx > classIdx)
 			unsafe {
-				ffi.Free(lib)
+				alloc.Free(lib as *U8)
 			}
 		}
 		"""
 	t.Assert(fs.WriteText(runDir + "/src/mf1_runtime_test.lin", runtimeTestSrc).Ok() != .None)
-	let cmd = BuildLinTestCommand(linBin, runDir)
-	t.Equal(os.RunCmd(cmd), 0, "generated bindings must call ClassDB register/unregister via stub procs at runtime")
+	t.Equal(RunLinTest(linBin, runDir), 0, "generated bindings must call ClassDB register/unregister via stub procs at runtime")
 }

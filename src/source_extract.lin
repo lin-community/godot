@@ -211,7 +211,7 @@ fun ParseSourceFuncHeader(cleaned: String, owner: String, fileName: String, line
 		modAlias: ""
 		file: fileName
 		line: lineNum
-		vis: if isPub { "pub" } else { "private" }
+		vis: if isPub { .Pub } else { .Private }
 		attrs: attrs
 		typeParams: []
 		params: params
@@ -316,9 +316,9 @@ pub fun ExtractSchemaFromSource(fileName: String, src: String, opts: GeneratorOp
 						continue
 					}
 					var decl = fl
-					var fVis = "private"
+					var fVis = gen.Visibility.Private
 					if decl.StartsWith("pub ") {
-						fVis = "pub"
+						fVis = .Pub
 						decl = decl.Slice(4, decl.Len()).Trim()
 					}
 					var fIsLet = false
@@ -353,7 +353,7 @@ pub fun ExtractSchemaFromSource(fileName: String, src: String, opts: GeneratorOp
 				modAlias: ""
 				file: fileName
 				line: lineNum
-				vis: if isPub { "pub" } else { "private" }
+				vis: if isPub { .Pub } else { .Private }
 				attrs: pendingAttrs
 				typeParams: []
 				fields: fields

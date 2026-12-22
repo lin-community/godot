@@ -1,6 +1,8 @@
 //! Real Godot 4 ClassDB registration wrappers resolving GDExtension interface procs via `GDExtensionInterface.Proc`.
 
-import std.ffi
+import core.ffi
+import std.alloc
+import std.ffi as sffi
 import std.strings
 
 // --- Godot GDExtension ClassDB Proc Names ---
@@ -137,49 +139,86 @@ def GDExtensionClassDB {
 		})
 	}
 
-	fun AllocRawString(self) -> *ffi.CVoid {
-		unsafe ffi.AllocBytes(RAW_GODOT_STRING_BYTES)
+	fun AllocRawString(self) -> Result[*ffi.CVoid, String] {
+		match unsafe alloc.TryAlloc[U8](RAW_GODOT_STRING_BYTES) {
+			.Some(p) => .Ok(p as *ffi.CVoid)
+			.None => .Err("godot: failed to allocate native String storage")
+		}
 	}
 
 	fun FreeRawString(self, ptr: *ffi.CVoid) {
 		if let .Some(dtor) = self.stringDestructor {
 			unsafe dtor.Call(ptr)
 		}
-		unsafe ffi.Free(ptr)
+		unsafe alloc.Free(ptr as *U8)
 	}
 
 	fun FreeRawStringName(self, ptr: *ffi.CVoid) {
 		if let .Some(dtor) = self.stringNameDestructor {
 			unsafe dtor.Call(ptr)
 		}
-		unsafe ffi.Free(ptr)
+		unsafe alloc.Free(ptr as *U8)
 	}
 
-	fun NewRawStringName(self, value: String) -> *ffi.CVoid {
-		let storage = self.AllocRawString()
-		let cstr = unsafe ffi.ToCString(value)
+	fun NewRawStringName(self, value: String) -> Result[*ffi.CVoid, String] {
+		let cstr = match unsafe sffi.ToCString(value) {
+			.Some(p) => p
+			.None => return .Err("godot: StringName value contains an interior NUL byte or failed to allocate")
+		}
+		let storage = match self.AllocRawString() {
+			.Ok(p) => p
+			.Err(e) => {
+				unsafe alloc.Free(cstr)
+				return .Err(e)
+			}
+		}
 		unsafe {
 			self.stringNameNewUtf8.Call(storage, cstr)
-			ffi.Free(cstr as *ffi.CVoid)
+			alloc.Free(cstr)
 		}
-		storage
+		.Ok(storage)
 	}
 
-	fun NewRawString(self, value: String) -> *ffi.CVoid {
-		let storage = self.AllocRawString()
-		let cstr = unsafe ffi.ToCString(value)
+	fun NewRawString(self, value: String) -> Result[*ffi.CVoid, String] {
+		let cstr = match unsafe sffi.ToCString(value) {
+			.Some(p) => p
+			.None => return .Err("godot: String value contains an interior NUL byte or failed to allocate")
+		}
+		let storage = match self.AllocRawString() {
+			.Ok(p) => p
+			.Err(e) => {
+				unsafe alloc.Free(cstr)
+				return .Err(e)
+			}
+		}
 		unsafe {
 			self.stringNewUtf8.Call(storage, cstr)
-			ffi.Free(cstr as *ffi.CVoid)
+			alloc.Free(cstr)
 		}
-		storage
+		.Ok(storage)
 	}
 
-	fun MakePropertyInfo(self, name: String, variantType: GDExtensionVariantType, hint: U32, hintString: String, usage: U32) -> PropertyInfoAlloc {
-		let namePtr = self.NewRawStringName(name)
-		let classPtr = self.NewRawStringName("")
-		let hintPtr = self.NewRawString(hintString)
-		PropertyInfoAlloc{
+	fun MakePropertyInfo(self, name: String, variantType: GDExtensionVariantType, hint: U32, hintString: String, usage: U32) -> Result[PropertyInfoAlloc, String] {
+		let namePtr = match self.NewRawStringName(name) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		let classPtr = match self.NewRawStringName("") {
+			.Ok(p) => p
+			.Err(e) => {
+				self.FreeRawStringName(namePtr)
+				return .Err(e)
+			}
+		}
+		let hintPtr = match self.NewRawString(hintString) {
+			.Ok(p) => p
+			.Err(e) => {
+				self.FreeRawStringName(namePtr)
+				self.FreeRawStringName(classPtr)
+				return .Err(e)
+			}
+		}
+		.Ok(PropertyInfoAlloc{
 			name: namePtr
 			className: classPtr
 			hintString: hintPtr
@@ -191,7 +230,7 @@ def GDExtensionClassDB {
 				hintString: .Some(hintPtr)
 				usage: usage
 			}
-		}
+		})
 	}
 
 	fun FreePropertyInfoAlloc(self, alloc: PropertyInfoAlloc) {
@@ -207,8 +246,17 @@ def GDExtensionClassDB {
 		if baseClass.Trim().Len() == 0 {
 			return .Err("base class name must not be empty")
 		}
-		let classPtr = self.NewRawStringName(className)
-		let parentPtr = self.NewRawStringName(baseClass)
+		let classPtr = match self.NewRawStringName(className) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		let parentPtr = match self.NewRawStringName(baseClass) {
+			.Ok(p) => p
+			.Err(e) => {
+				self.FreeRawStringName(classPtr)
+				return .Err(e)
+			}
+		}
 		var creationInfo = GDExtensionClassCreationInfo2{ isVirtual: 0u8; isAbstract: 0u8; isExposed: 1u8 }
 		unsafe {
 			self.registerClass2.Call(self.iface.library, .Some(classPtr), .Some(parentPtr), &creationInfo)
@@ -224,16 +272,42 @@ def GDExtensionClassDB {
 		if method.name.Trim().Len() == 0 {
 			return .Err("method name must not be empty")
 		}
-		let classPtr = self.NewRawStringName(className)
-		let methodNamePtr = self.NewRawStringName(method.name)
+		let classPtr = match self.NewRawStringName(className) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		let methodNamePtr = match self.NewRawStringName(method.name) {
+			.Ok(p) => p
+			.Err(e) => {
+				self.FreeRawStringName(classPtr)
+				return .Err(e)
+			}
+		}
 		let hasRet = method.returnType != .Nil
-		var retAlloc = self.MakePropertyInfo("return", method.returnType, GDEXTENSION_PROPERTY_HINT_NONE, "", GDEXTENSION_PROPERTY_USAGE_DEFAULT)
+		let retAlloc = match self.MakePropertyInfo("return", method.returnType, GDEXTENSION_PROPERTY_HINT_NONE, "", GDEXTENSION_PROPERTY_USAGE_DEFAULT) {
+			.Ok(a) => a
+			.Err(e) => {
+				self.FreeRawStringName(classPtr)
+				self.FreeRawStringName(methodNamePtr)
+				return .Err(e)
+			}
+		}
 		let allocs: List[PropertyInfoAlloc] = [retAlloc]
 		let argInfos: List[GDExtensionPropertyInfo] = []
 		let argMetadatas: List[I32] = []
 		var argIndex: I64 = 0
 		for argType in method.paramTypes {
-			let alloc = self.MakePropertyInfo("arg" + I64ToString(argIndex), argType, GDEXTENSION_PROPERTY_HINT_NONE, "", GDEXTENSION_PROPERTY_USAGE_DEFAULT)
+			let alloc = match self.MakePropertyInfo("arg" + I64ToString(argIndex), argType, GDEXTENSION_PROPERTY_HINT_NONE, "", GDEXTENSION_PROPERTY_USAGE_DEFAULT) {
+				.Ok(a) => a
+				.Err(e) => {
+					for owned in allocs {
+						self.FreePropertyInfoAlloc(owned)
+					}
+					self.FreeRawStringName(classPtr)
+					self.FreeRawStringName(methodNamePtr)
+					return .Err(e)
+				}
+			}
 			allocs.Push(alloc)
 			argInfos.Push(alloc.info)
 			argMetadatas.Push(GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE)
@@ -273,8 +347,8 @@ def GDExtensionClassDB {
 				self.registerMethod.Call(self.iface.library, .Some(classPtr), &methodInfo)
 			}
 		}
-		for alloc in allocs {
-			self.FreePropertyInfoAlloc(alloc)
+		for owned in allocs {
+			self.FreePropertyInfoAlloc(owned)
 		}
 		self.FreeRawStringName(classPtr)
 		self.FreeRawStringName(methodNamePtr)
@@ -287,10 +361,34 @@ def GDExtensionClassDB {
 		if prop.name.Trim().Len() == 0 {
 			return .Err("property name must not be empty")
 		}
-		let classPtr = self.NewRawStringName(className)
-		var alloc = self.MakePropertyInfo(prop.name, prop.typ, prop.hint, prop.hintString, prop.usage)
-		let setterPtr = self.NewRawStringName(prop.setter)
-		let getterPtr = self.NewRawStringName(prop.getter)
+		let classPtr = match self.NewRawStringName(className) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		let alloc = match self.MakePropertyInfo(prop.name, prop.typ, prop.hint, prop.hintString, prop.usage) {
+			.Ok(a) => a
+			.Err(e) => {
+				self.FreeRawStringName(classPtr)
+				return .Err(e)
+			}
+		}
+		let setterPtr = match self.NewRawStringName(prop.setter) {
+			.Ok(p) => p
+			.Err(e) => {
+				self.FreePropertyInfoAlloc(alloc)
+				self.FreeRawStringName(classPtr)
+				return .Err(e)
+			}
+		}
+		let getterPtr = match self.NewRawStringName(prop.getter) {
+			.Ok(p) => p
+			.Err(e) => {
+				self.FreeRawStringName(setterPtr)
+				self.FreePropertyInfoAlloc(alloc)
+				self.FreeRawStringName(classPtr)
+				return .Err(e)
+			}
+		}
 		unsafe {
 			self.registerProperty.Call(self.iface.library, .Some(classPtr), &alloc.info, .Some(setterPtr), .Some(getterPtr))
 		}
@@ -308,15 +406,34 @@ def GDExtensionClassDB {
 		if sig.paramNames.Len() != sig.paramTypes.Len() {
 			return .Err("signal parameter names and types length mismatch on \"" + sig.name + "\"")
 		}
-		let classPtr = self.NewRawStringName(className)
-		let signalPtr = self.NewRawStringName(sig.name)
+		let classPtr = match self.NewRawStringName(className) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		let signalPtr = match self.NewRawStringName(sig.name) {
+			.Ok(p) => p
+			.Err(e) => {
+				self.FreeRawStringName(classPtr)
+				return .Err(e)
+			}
+		}
 		let allocs: List[PropertyInfoAlloc] = []
 		let argInfos: List[GDExtensionPropertyInfo] = []
 		var i: I64 = 0
 		for i < sig.paramTypes.Len() {
 			let rawName = sig.paramNames[i].Trim()
 			let paramName = if rawName.Len() > 0 { rawName } else { "arg" + I64ToString(i) }
-			let alloc = self.MakePropertyInfo(paramName, sig.paramTypes[i], GDEXTENSION_PROPERTY_HINT_NONE, "", GDEXTENSION_PROPERTY_USAGE_DEFAULT)
+			let alloc = match self.MakePropertyInfo(paramName, sig.paramTypes[i], GDEXTENSION_PROPERTY_HINT_NONE, "", GDEXTENSION_PROPERTY_USAGE_DEFAULT) {
+				.Ok(a) => a
+				.Err(e) => {
+					for owned in allocs {
+						self.FreePropertyInfoAlloc(owned)
+					}
+					self.FreeRawStringName(classPtr)
+					self.FreeRawStringName(signalPtr)
+					return .Err(e)
+				}
+			}
 			allocs.Push(alloc)
 			argInfos.Push(alloc.info)
 			i += 1
@@ -334,8 +451,8 @@ def GDExtensionClassDB {
 				self.registerSignal.Call(self.iface.library, .Some(classPtr), .Some(signalPtr), .None, 0 as I64)
 			}
 		}
-		for alloc in allocs {
-			self.FreePropertyInfoAlloc(alloc)
+		for owned in allocs {
+			self.FreePropertyInfoAlloc(owned)
 		}
 		self.FreeRawStringName(classPtr)
 		self.FreeRawStringName(signalPtr)
@@ -345,7 +462,10 @@ def GDExtensionClassDB {
 	/// Unregisters `className` from Godot's real `ClassDB` through `classdb_unregister_extension_class`.
 	pub fun UnregisterClass(self, className: String) -> Unit ! String {
 		if className.Trim().Len() == 0 { return .Err("class name must not be empty") }
-		let classPtr = self.NewRawStringName(className)
+		let classPtr = match self.NewRawStringName(className) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
 		unsafe {
 			self.unregisterClass.Call(self.iface.library, .Some(classPtr))
 		}
