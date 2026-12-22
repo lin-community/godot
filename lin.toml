@@ -1,7 +1,7 @@
 [package]
 name = "godot"
-version = "0.1.4"
-lin = ">=0.19.2"
+version = "0.1.5"
+lin = ">=0.20.0"
 entry = "src"
 description = "Godot 4 GDExtension 4.2-4.4 C ABI SDK, math/Variant value types, extension registry, and std.gen binding & .gdextension manifest generator."
 description_zh = "Godot 4 GDExtension 4.2-4.4 C ABI 开发套件、数学与 Variant 值类型、扩展注册表以及基于 std.gen 的绑定与 .gdextension 清单生成器。"
