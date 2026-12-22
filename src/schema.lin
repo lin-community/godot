@@ -106,7 +106,7 @@ def GodotSchema {
 
 	pub fun HasErrors(self) -> Bool {
 		for d in self.diagnostics {
-			if d.severity == "error" { return true }
+			if d.severity == .Error { return true }
 		}
 		false
 	}
@@ -395,7 +395,7 @@ fun ParseSignalParams(raw: String, file: String, line: I64, diags: List[gen.GenD
 		}
 		if colonIdx <= 0 {
 			diags.Push(gen.GenDiagnostic{
-				severity: "error"
+				severity: .Error
 				file: file
 				line: line
 				message: "invalid @GodotSignal parameter spec \"" + item + "\" (expected \"name:Type\")"
@@ -407,7 +407,7 @@ fun ParseSignalParams(raw: String, file: String, line: I64, diags: List[gen.GenD
 		match LinTypeToVariantType(pType) {
 			.Some(vt) => out.Push(GodotParamSpec{ name: pName; linType: pType; variantType: vt })
 			.None => diags.Push(gen.GenDiagnostic{
-				severity: "error"
+				severity: .Error
 				file: file
 				line: line
 				message: "unsupported Godot signal parameter type \"" + pType + "\" for \"" + pName + "\""
@@ -425,7 +425,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 
 	if !IsValidIdent(opts.entrySymbol.Trim()) {
 		schema.diagnostics.Push(gen.GenDiagnostic{
-			severity: "error"
+			severity: .Error
 			file: "lin.toml"
 			line: 1
 			message: "invalid GDExtension entrySymbol \"" + opts.entrySymbol + "\""
@@ -433,7 +433,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 	}
 	if !IsValidIdent(opts.libName.Trim()) {
 		schema.diagnostics.Push(gen.GenDiagnostic{
-			severity: "error"
+			severity: .Error
 			file: "lin.toml"
 			line: 1
 			message: "invalid GDExtension libName \"" + opts.libName + "\""
@@ -448,29 +448,29 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 		if let .Some(clsAttr) = AttrsGet(st.attrs, "GodotClass") {
 			if st.typeParams.Len() > 0 {
 				schema.diagnostics.Push(gen.GenDiagnostic{
-					severity: "error"
+					severity: .Error
 					file: st.file
 					line: st.line
 					message: "generic struct \"" + st.name + "\" cannot be exported as a @GodotClass"
 				})
 				continue
 			}
-			let rawBase = clsAttr.Arg("base", 0).Trim()
+			let rawBase = (clsAttr.Arg("base", 0) ?? "").Trim()
 			let baseClass = if rawBase.Len() > 0 { rawBase } else { "Node" }
 			if !IsValidIdent(baseClass) {
 				schema.diagnostics.Push(gen.GenDiagnostic{
-					severity: "error"
+					severity: .Error
 					file: st.file
 					line: clsAttr.line
 					message: "invalid @GodotClass base class \"" + baseClass + "\" on \"" + st.name + "\""
 				})
 			}
-			let isTool = ParseBoolStr(clsAttr.Arg("tool", 1), false)
-			let icon = clsAttr.Arg("icon", 2).Trim()
+			let isTool = ParseBoolStr(clsAttr.Arg("tool", 1) ?? "", false)
+			let icon = (clsAttr.Arg("icon", 2) ?? "").Trim()
 
 			if seenClasses.Has(st.name) {
 				schema.diagnostics.Push(gen.GenDiagnostic{
-					severity: "error"
+					severity: .Error
 					file: st.file
 					line: st.line
 					message: "duplicate @GodotClass \"" + st.name + "\""
@@ -486,10 +486,10 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 
 			// Struct-level @GodotSignal annotations
 			for sigAttr in AttrsAll(st.attrs, "GodotSignal") {
-				let sigName = sigAttr.Arg("name", 0).Trim()
+				let sigName = (sigAttr.Arg("name", 0) ?? "").Trim()
 				if !IsValidIdent(sigName) {
 					schema.diagnostics.Push(gen.GenDiagnostic{
-						severity: "error"
+						severity: .Error
 						file: st.file
 						line: sigAttr.line
 						message: "invalid @GodotSignal name \"" + sigName + "\" on \"" + st.name + "\""
@@ -498,7 +498,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 				}
 				if seenSigs.Has(sigName) {
 					schema.diagnostics.Push(gen.GenDiagnostic{
-						severity: "error"
+						severity: .Error
 						file: st.file
 						line: sigAttr.line
 						message: "duplicate @GodotSignal \"" + sigName + "\" on \"" + st.name + "\""
@@ -506,7 +506,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 					continue
 				}
 				seenSigs.Add(sigName)
-				let sigParams = ParseSignalParams(sigAttr.Arg("params", 1), st.file, sigAttr.line, schema.diagnostics)
+				let sigParams = ParseSignalParams(sigAttr.Arg("params", 1) ?? "", st.file, sigAttr.line, schema.diagnostics)
 				signals.Push(GodotSignalSpec{
 					className: st.name
 					name: sigName
@@ -519,11 +519,11 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 			// Field-level @GodotExport and @GodotSignal annotations
 			for fld in st.fields {
 				if let .Some(expAttr) = AttrsGet(fld.attrs, "GodotExport") {
-					let customName = expAttr.Arg("name", 0).Trim()
+					let customName = (expAttr.Arg("name", 0) ?? "").Trim()
 					let godotName = if customName.Len() > 0 { customName } else { ToSnakeCase(fld.name) }
 					if !IsValidIdent(godotName) {
 						schema.diagnostics.Push(gen.GenDiagnostic{
-							severity: "error"
+							severity: .Error
 							file: st.file
 							line: fld.line
 							message: "invalid @GodotExport property name \"" + godotName + "\" on \"" + st.name + "\""
@@ -532,7 +532,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 					}
 					if seenProps.Has(godotName) {
 						schema.diagnostics.Push(gen.GenDiagnostic{
-							severity: "error"
+							severity: .Error
 							file: st.file
 							line: fld.line
 							message: "duplicate @GodotExport property \"" + godotName + "\" on \"" + st.name + "\""
@@ -548,13 +548,13 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 								godotName: godotName
 								linType: rawT
 								variantType: vt
-								hint: expAttr.Arg("hint", 1).Trim()
-								hintString: expAttr.Arg("hintString", 2).Trim()
+								hint: (expAttr.Arg("hint", 1) ?? "").Trim()
+								hintString: (expAttr.Arg("hintString", 2) ?? "").Trim()
 								line: fld.line
 							})
 						}
 						.None => schema.diagnostics.Push(gen.GenDiagnostic{
-							severity: "error"
+							severity: .Error
 							file: st.file
 							line: fld.line
 							message: "unsupported @GodotExport field type \"" + rawT + "\" on \"" + st.name + "." + fld.name + "\""
@@ -562,11 +562,11 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 					}
 				}
 				for sigAttr in AttrsAll(fld.attrs, "GodotSignal") {
-					let customSig = sigAttr.Arg("name", 0).Trim()
+					let customSig = (sigAttr.Arg("name", 0) ?? "").Trim()
 					let sigName = if customSig.Len() > 0 { customSig } else { ToSnakeCase(fld.name) }
 					if !IsValidIdent(sigName) {
 						schema.diagnostics.Push(gen.GenDiagnostic{
-							severity: "error"
+							severity: .Error
 							file: st.file
 							line: fld.line
 							message: "invalid @GodotSignal name \"" + sigName + "\" on \"" + st.name + "\""
@@ -575,7 +575,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 					}
 					if seenSigs.Has(sigName) {
 						schema.diagnostics.Push(gen.GenDiagnostic{
-							severity: "error"
+							severity: .Error
 							file: st.file
 							line: fld.line
 							message: "duplicate @GodotSignal \"" + sigName + "\" on \"" + st.name + "\""
@@ -583,7 +583,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 						continue
 					}
 					seenSigs.Add(sigName)
-					let sigParams = ParseSignalParams(sigAttr.Arg("params", 1), st.file, fld.line, schema.diagnostics)
+					let sigParams = ParseSignalParams(sigAttr.Arg("params", 1) ?? "", st.file, fld.line, schema.diagnostics)
 					signals.Push(GodotSignalSpec{
 						className: st.name
 						name: sigName
@@ -614,7 +614,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 		if let .Some(mAttr) = AttrsGet(fn.attrs, "GodotMethod") {
 			if fn.typeParams.Len() > 0 {
 				schema.diagnostics.Push(gen.GenDiagnostic{
-					severity: "error"
+					severity: .Error
 					file: fn.file
 					line: fn.line
 					message: "generic function \"" + fn.name + "\" cannot be bound as a @GodotMethod"
@@ -625,7 +625,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 			var ownerClass = fn.owner.Trim()
 			var skipFirstParam = false
 			if ownerClass.Len() == 0 {
-				ownerClass = mAttr.Arg("owner", 1).Trim()
+				ownerClass = (mAttr.Arg("owner", 1) ?? "").Trim()
 			}
 			if ownerClass.Len() == 0 && fn.params.Len() > 0 {
 				let candidate = StripReceiverSigil(ChooseTypeStr(fn.params[0].resolvedType, fn.params[0].typ))
@@ -639,7 +639,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 			}
 			if ownerClass.Len() == 0 || !classIndexByName.Has(ownerClass) {
 				schema.diagnostics.Push(gen.GenDiagnostic{
-					severity: "error"
+					severity: .Error
 					file: fn.file
 					line: fn.line
 					message: "@GodotMethod \"" + fn.name + "\" could not be associated with a known @GodotClass"
@@ -647,11 +647,11 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 				continue
 			}
 
-			let customName = mAttr.Arg("name", 0).Trim()
+			let customName = (mAttr.Arg("name", 0) ?? "").Trim()
 			let godotName = if customName.Len() > 0 { customName } else { ToSnakeCase(fn.name) }
 			if !IsValidIdent(godotName) {
 				schema.diagnostics.Push(gen.GenDiagnostic{
-					severity: "error"
+					severity: .Error
 					file: fn.file
 					line: fn.line
 					message: "invalid @GodotMethod name \"" + godotName + "\" on \"" + ownerClass + "\""
@@ -669,7 +669,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 			}
 			if dup {
 				schema.diagnostics.Push(gen.GenDiagnostic{
-					severity: "error"
+					severity: .Error
 					file: fn.file
 					line: fn.line
 					message: "duplicate @GodotMethod \"" + godotName + "\" on class \"" + ownerClass + "\""
@@ -689,7 +689,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 				match LinTypeToVariantType(rawT) {
 					.Some(vt) => params.Push(GodotParamSpec{ name: pName; linType: rawT; variantType: vt })
 					.None => schema.diagnostics.Push(gen.GenDiagnostic{
-						severity: "error"
+						severity: .Error
 						file: fn.file
 						line: fn.line
 						message: "unsupported @GodotMethod parameter type \"" + rawT + "\" for \"" + pName + "\" in \"" + fn.name + "\""
@@ -703,7 +703,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 				.Some(vt) => vt
 				.None => {
 					schema.diagnostics.Push(gen.GenDiagnostic{
-						severity: "error"
+						severity: .Error
 						file: fn.file
 						line: fn.line
 						message: "unsupported @GodotMethod return type \"" + rawRet + "\" in \"" + fn.name + "\""
@@ -727,8 +727,8 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 
 		// Function-level @GodotSignal annotations
 		for sigAttr in AttrsAll(fn.attrs, "GodotSignal") {
-			let sigName = sigAttr.Arg("name", 0).Trim()
-			var ownerClass = sigAttr.Arg("owner", 2).Trim()
+			let sigName = (sigAttr.Arg("name", 0) ?? "").Trim()
+			var ownerClass = (sigAttr.Arg("owner", 2) ?? "").Trim()
 			if ownerClass.Len() == 0 {
 				ownerClass = fn.owner.Trim()
 			}
@@ -743,7 +743,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 			}
 			if ownerClass.Len() == 0 || !classIndexByName.Has(ownerClass) {
 				schema.diagnostics.Push(gen.GenDiagnostic{
-					severity: "error"
+					severity: .Error
 					file: fn.file
 					line: sigAttr.line
 					message: "@GodotSignal \"" + sigName + "\" could not be associated with a known @GodotClass"
@@ -752,7 +752,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 			}
 			if !IsValidIdent(sigName) {
 				schema.diagnostics.Push(gen.GenDiagnostic{
-					severity: "error"
+					severity: .Error
 					file: fn.file
 					line: sigAttr.line
 					message: "invalid @GodotSignal name \"" + sigName + "\""
@@ -769,14 +769,14 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 			}
 			if dupSig {
 				schema.diagnostics.Push(gen.GenDiagnostic{
-					severity: "error"
+					severity: .Error
 					file: fn.file
 					line: sigAttr.line
 					message: "duplicate @GodotSignal \"" + sigName + "\" on class \"" + ownerClass + "\""
 				})
 				continue
 			}
-			let sigParams = ParseSignalParams(sigAttr.Arg("params", 1), fn.file, sigAttr.line, schema.diagnostics)
+			let sigParams = ParseSignalParams(sigAttr.Arg("params", 1) ?? "", fn.file, sigAttr.line, schema.diagnostics)
 			schema.classes[clsIdx].signals.Push(GodotSignalSpec{
 				className: ownerClass
 				name: sigName
@@ -794,6 +794,6 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 pub fun ExtractSchemaFromJson(snapshotJson: String, opts: GeneratorOptions) -> Result[GodotSchema, String] {
 	match gen.ParseSnapshot(snapshotJson) {
 		.Ok(snap) => .Ok(ExtractSchema(snap, opts))
-		.Err(e) => .Err(e)
+		.Err(e) => .Err(e.ToString())
 	}
 }

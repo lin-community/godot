@@ -1,6 +1,8 @@
 //! Real Godot 4 ClassDB registration wrappers resolving GDExtension interface procs via `GDExtensionInterface.Proc`.
 
-import std.ffi
+import core.ffi
+import std.alloc
+import std.ffi as sffi
 import std.strings
 
 // --- Godot GDExtension ClassDB Proc Names ---
@@ -138,39 +140,41 @@ def GDExtensionClassDB {
 	}
 
 	fun AllocRawString(self) -> *ffi.CVoid {
-		unsafe ffi.AllocBytes(RAW_GODOT_STRING_BYTES)
+		unsafe alloc.Alloc[U8](RAW_GODOT_STRING_BYTES) as *ffi.CVoid
 	}
 
 	fun FreeRawString(self, ptr: *ffi.CVoid) {
 		if let .Some(dtor) = self.stringDestructor {
 			unsafe dtor.Call(ptr)
 		}
-		unsafe ffi.Free(ptr)
+		unsafe alloc.Free(ptr)
 	}
 
 	fun FreeRawStringName(self, ptr: *ffi.CVoid) {
 		if let .Some(dtor) = self.stringNameDestructor {
 			unsafe dtor.Call(ptr)
 		}
-		unsafe ffi.Free(ptr)
+		unsafe alloc.Free(ptr)
 	}
 
 	fun NewRawStringName(self, value: String) -> *ffi.CVoid {
 		let storage = self.AllocRawString()
-		let cstr = unsafe ffi.ToCString(value)
-		unsafe {
-			self.stringNameNewUtf8.Call(storage, cstr)
-			ffi.Free(cstr as *ffi.CVoid)
+		if let .Some(cstr) = sffi.ToCString(value) {
+			unsafe {
+				self.stringNameNewUtf8.Call(storage, cstr)
+				alloc.Free(cstr)
+			}
 		}
 		storage
 	}
 
 	fun NewRawString(self, value: String) -> *ffi.CVoid {
 		let storage = self.AllocRawString()
-		let cstr = unsafe ffi.ToCString(value)
-		unsafe {
-			self.stringNewUtf8.Call(storage, cstr)
-			ffi.Free(cstr as *ffi.CVoid)
+		if let .Some(cstr) = sffi.ToCString(value) {
+			unsafe {
+				self.stringNewUtf8.Call(storage, cstr)
+				alloc.Free(cstr)
+			}
 		}
 		storage
 	}

@@ -1,6 +1,8 @@
 //! Godot 4.2/4.3/4.4 GDExtension C ABI constants, `@ReprC` structs, interface helper, and headless-testable `ExtensionRegistry`.
 
-import std.ffi
+import core.ffi
+import std.alloc
+import std.ffi as sffi
 
 // --- GDExtension Initialization Levels ---
 
@@ -360,9 +362,12 @@ def GDExtensionInterface {
 			.Some(f) => f
 			.None => return .None
 		}
-		let cname = unsafe ffi.ToCString(name)
+		let cname = match sffi.ToCString(name) {
+			.Some(p) => p
+			.None => return .None
+		}
 		defer {
-			unsafe ffi.Free(cname as *ffi.CVoid)
+			unsafe alloc.Free(cname)
 		}
 		unsafe cb(cname)
 	}

@@ -262,7 +262,7 @@ pub fun GenerateLinBindings(schema: GodotSchema, opts: GeneratorOptions) -> Stri
 	}
 	sb.Append("import ")
 	sb.Append(alias)
-	sb.Append("\nimport std.ffi\n\nunsafe var gGodotRegistry: ?^")
+	sb.Append("\nimport core.ffi\n\nunsafe var gGodotRegistry: ?^")
 	sb.Append(alias)
 	sb.Append(".ExtensionRegistry = .None\n")
 	if useClassDb {

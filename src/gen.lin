@@ -49,7 +49,7 @@ pub fun BuildGenOutput(snap: gen.Snapshot, opts: GeneratorOptions) -> gen.GenOut
 	let bundle = Generate(snap, opts)
 	var out = gen.GenOutput.New()
 	for d in bundle.schema.diagnostics {
-		if d.severity == "error" {
+		if d.severity == .Error {
 			out.Error(d.file, d.line, d.message)
 		} else {
 			out.Warning(d.file, d.line, d.message)
@@ -60,6 +60,13 @@ pub fun BuildGenOutput(snap: gen.Snapshot, opts: GeneratorOptions) -> gen.GenOut
 	out
 }
 
+fun EmitResultCode(out: gen.GenOutput, outputDir: String, diagOutPath: String) -> I64 {
+	match out.EmitTo(outputDir, diagOutPath) {
+		.Ok(st) => st.ExitCode()
+		.Err(_) => 1
+	}
+}
+
 /// Executes the Godot GDExtension generator against an explicit `std.gen.GenInput` context,
 /// writing generated files, cleaning stale files via `.lin_gen_manifest`, and emitting diagnostics.
 pub fun RunInput(inp: gen.GenInput, opts: GeneratorOptions) -> I64 {
@@ -67,12 +74,12 @@ pub fun RunInput(inp: gen.GenInput, opts: GeneratorOptions) -> I64 {
 		.Ok(s) => s
 		.Err(e) => {
 			var errOut = gen.GenOutput.New()
-			errOut.Error("lin.toml", 1, e)
-			return errOut.EmitTo(inp.outputDir, inp.diagOutPath)
+			errOut.Error("lin.toml", 1, e.ToString())
+			return EmitResultCode(errOut, inp.outputDir, inp.diagOutPath)
 		}
 	}
 	let out = BuildGenOutput(snap, opts)
-	out.EmitTo(inp.outputDir, inp.diagOutPath)
+	EmitResultCode(out, inp.outputDir, inp.diagOutPath)
 }
 
 struct GodotCliConfig {
@@ -163,7 +170,10 @@ fun ApplyGodotEnvAndArgsOverrides(baseOpts: GeneratorOptions, args: List[String]
 /// Entrypoint helper for `lin.toml` `[[generators]]` (`phase = "sem"`) with custom default `GeneratorOptions`.
 /// Honors `LIN_GEN_*` compiler variables, `LIN_GODOT_*` overrides, and standalone CLI flags.
 pub fun RunCliWithOptions(defaultOpts: GeneratorOptions) -> I64 {
-	var inp = gen.ReadInput()
+	var inp = match gen.ReadInput() {
+		.Ok(v) => v
+		.Err(_) => return 1
+	}
 	let cfg = ApplyGodotEnvAndArgsOverrides(defaultOpts, os.Args())
 	if cfg.customOutDir.Len() > 0 {
 		inp.outputDir = cfg.customOutDir
