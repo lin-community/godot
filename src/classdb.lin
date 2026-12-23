@@ -297,7 +297,7 @@ def GDExtensionClassDB {
 		let argMetadatas: List[I32] = []
 		var argIndex: I64 = 0
 		for argType in method.paramTypes {
-			let alloc = match self.MakePropertyInfo("arg" + I64ToString(argIndex), argType, GDEXTENSION_PROPERTY_HINT_NONE, "", GDEXTENSION_PROPERTY_USAGE_DEFAULT) {
+			let alloc = match self.MakePropertyInfo("arg" + argIndex.ToString(), argType, GDEXTENSION_PROPERTY_HINT_NONE, "", GDEXTENSION_PROPERTY_USAGE_DEFAULT) {
 				.Ok(a) => a
 				.Err(e) => {
 					for owned in allocs {
@@ -422,7 +422,7 @@ def GDExtensionClassDB {
 		var i: I64 = 0
 		for i < sig.paramTypes.Len() {
 			let rawName = sig.paramNames[i].Trim()
-			let paramName = if rawName.Len() > 0 { rawName } else { "arg" + I64ToString(i) }
+			let paramName = if rawName.Len() > 0 { rawName } else { "arg" + i.ToString() }
 			let alloc = match self.MakePropertyInfo(paramName, sig.paramTypes[i], GDEXTENSION_PROPERTY_HINT_NONE, "", GDEXTENSION_PROPERTY_USAGE_DEFAULT) {
 				.Ok(a) => a
 				.Err(e) => {

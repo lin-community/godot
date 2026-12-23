@@ -610,7 +610,7 @@ def Variant: ToString {
 		match self {
 			.Nil => "null"
 			.Bool(v) => if v { "true" } else { "false" }
-			.Int(v) => I64ToString(v)
+			.Int(v) => v.ToString()
 			.Float(v) => v.ToString()
 			.String(v) => v
 			.Vector2(v) => v.ToString()

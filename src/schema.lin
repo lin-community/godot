@@ -693,7 +693,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 					continue
 				}
 				let rawT = ChooseTypeStr(p.resolvedType, p.typ)
-				let pName = if p.name.Trim().Len() > 0 { p.name.Trim() } else { "arg" + I64ToString(pi) }
+				let pName = if p.name.Trim().Len() > 0 { p.name.Trim() } else { "arg" + pi.ToString() }
 				match LinTypeToVariantType(rawT) {
 					.Some(vt) => params.Push(GodotParamSpec{ name: pName; linType: rawT; variantType: vt })
 					.None => schema.diagnostics.Push(gen.GenDiagnostic{

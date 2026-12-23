@@ -313,14 +313,14 @@ fun StubPropInfoSummary(info: *GDExtensionPropertyInfo) -> String {
 	let hint = unsafe info.hint
 	let hintStr = StubNameOf(unsafe info.hintString)
 	let usage = unsafe info.usage
-	propName + ":" + I64ToString(typCode as I64) + ":" + className + ":h" + I64ToString(hint as I64) + ":" + hintStr + ":u" + I64ToString(usage as I64)
+	propName + ":" + (typCode as I64).ToString() + ":" + className + ":h" + (hint as I64).ToString() + ":" + hintStr + ":u" + (usage as I64).ToString()
 }
 
 fun StubRegisterClass(library: ?*ffi.CVoid, className: ?*ffi.CVoid, parentName: ?*ffi.CVoid, info: *GDExtensionClassCreationInfo2) {
 	let isExposed = unsafe info.isExposed
 	let isVirtual = unsafe info.isVirtual
 	let isAbstract = unsafe info.isAbstract
-	StubLogLine("class|" + StubNameOf(className) + "|" + StubNameOf(parentName) + "|exposed=" + I64ToString(isExposed as I64) + "|virtual=" + I64ToString(isVirtual as I64) + "|abstract=" + I64ToString(isAbstract as I64) + "|lib=" + StubLibTag(library))
+	StubLogLine("class|" + StubNameOf(className) + "|" + StubNameOf(parentName) + "|exposed=" + (isExposed as I64).ToString() + "|virtual=" + (isVirtual as I64).ToString() + "|abstract=" + (isAbstract as I64).ToString() + "|lib=" + StubLibTag(library))
 }
 
 fun StubRegisterMethod(library: ?*ffi.CVoid, className: ?*ffi.CVoid, info: *GDExtensionClassMethodInfo) {
@@ -328,7 +328,7 @@ fun StubRegisterMethod(library: ?*ffi.CVoid, className: ?*ffi.CVoid, info: *GDEx
 	let flags = unsafe info.methodFlags
 	let hasRet = unsafe info.hasReturnValue
 	let argc = unsafe info.argumentCount
-	var line = "method|" + StubNameOf(className) + "|" + methodName + "|flags=" + I64ToString(flags as I64) + "|hasRet=" + I64ToString(hasRet as I64)
+	var line = "method|" + StubNameOf(className) + "|" + methodName + "|flags=" + (flags as I64).ToString() + "|hasRet=" + (hasRet as I64).ToString()
 	if hasRet != 0u8 {
 		match unsafe info.returnValueInfo {
 			.Some(retPtr) => {
@@ -339,7 +339,7 @@ fun StubRegisterMethod(library: ?*ffi.CVoid, className: ?*ffi.CVoid, info: *GDEx
 			}
 		}
 	}
-	line = line + "|argc=" + I64ToString(argc as I64)
+	line = line + "|argc=" + (argc as I64).ToString()
 	match unsafe info.argumentsInfo {
 		.Some(argsPtr) => {
 			var i: I64 = 0
@@ -348,7 +348,7 @@ fun StubRegisterMethod(library: ?*ffi.CVoid, className: ?*ffi.CVoid, info: *GDEx
 				unsafe {
 					item = argsPtr[i]
 				}
-				line = line + "|arg" + I64ToString(i) + "=" + StubPropInfoSummary(unsafe &item)
+				line = line + "|arg" + i.ToString() + "=" + StubPropInfoSummary(unsafe &item)
 				i += 1
 			}
 		}
@@ -388,11 +388,11 @@ fun StubRegisterProperty(library: ?*ffi.CVoid, className: ?*ffi.CVoid, info: *GD
 	let hint = unsafe info.hint
 	let hintStr = StubNameOf(unsafe info.hintString)
 	let usage = unsafe info.usage
-	StubLogLine("property|" + StubNameOf(className) + "|" + propName + "|type=" + I64ToString(typCode as I64) + "|hint=" + I64ToString(hint as I64) + "|hintString=" + hintStr + "|usage=" + I64ToString(usage as I64) + "|setter=" + StubNameOf(setter) + "|getter=" + StubNameOf(getter) + "|lib=" + StubLibTag(library))
+	StubLogLine("property|" + StubNameOf(className) + "|" + propName + "|type=" + (typCode as I64).ToString() + "|hint=" + (hint as I64).ToString() + "|hintString=" + hintStr + "|usage=" + (usage as I64).ToString() + "|setter=" + StubNameOf(setter) + "|getter=" + StubNameOf(getter) + "|lib=" + StubLibTag(library))
 }
 
 fun StubRegisterSignal(library: ?*ffi.CVoid, className: ?*ffi.CVoid, signalName: ?*ffi.CVoid, argsInfo: ?*GDExtensionPropertyInfo, count: I64) {
-	var line = "signal|" + StubNameOf(className) + "|" + StubNameOf(signalName) + "|argc=" + I64ToString(count)
+	var line = "signal|" + StubNameOf(className) + "|" + StubNameOf(signalName) + "|argc=" + count.ToString()
 	match argsInfo {
 		.Some(argsPtr) => {
 			var i: I64 = 0
@@ -401,7 +401,7 @@ fun StubRegisterSignal(library: ?*ffi.CVoid, className: ?*ffi.CVoid, signalName:
 				unsafe {
 					item = argsPtr[i]
 				}
-				line = line + "|arg" + I64ToString(i) + "=" + StubPropInfoSummary(unsafe &item)
+				line = line + "|arg" + i.ToString() + "=" + StubPropInfoSummary(unsafe &item)
 				i += 1
 			}
 		}
