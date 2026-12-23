@@ -1,8 +1,9 @@
 //! Godot 4 `@GodotClass`/`@GodotMethod`/`@GodotExport`/`@GodotSignal` attributes, `GodotSchema` extractor,
 //! Lin GDExtension binding codegen (`godot_bindings.gen.lin`), and `.gdextension` manifest generator.
 
+import bridge_core
+import gen_kit
 import std.gen
-import std.strings
 
 // --- User-Facing Godot 4 GDExtension Annotations ---
 
@@ -175,121 +176,9 @@ def GeneratorOptions {
 
 // --- Shared String, Identifier & Type Mapping Helpers ---
 
-fun AsciiLower(s: String) -> String {
-	let sb = StringBuilder.New()
-	var i: I64 = 0
-	for i < s.Len() {
-		let b = s.ByteAt(i)
-		if b >= b'A' && b <= b'Z' {
-			sb.AppendByte(b + 32u8)
-		} else {
-			sb.AppendByte(b)
-		}
-		i += 1
-	}
-	sb.Build()
-}
-
-fun IsAsciiAlpha(b: U8) -> Bool {
-	b >= b'a' && b <= b'z' || b >= b'A' && b <= b'Z'
-}
-
-fun IsAsciiDigit(b: U8) -> Bool {
-	b >= b'0' && b <= b'9'
-}
-
-fun IsValidIdent(s: String) -> Bool {
-	if s.Len() == 0 { return false }
-	let first = s.ByteAt(0)
-	if !IsAsciiAlpha(first) && first != b'_' { return false }
-	var i: I64 = 1
-	for i < s.Len() {
-		let b = s.ByteAt(i)
-		if !IsAsciiAlpha(b) && !IsAsciiDigit(b) && b != b'_' { return false }
-		i += 1
-	}
-	true
-}
-
-fun CompareStr(a: String, b: String) -> I64 {
-	let na = a.Len()
-	let nb = b.Len()
-	let lim = if na < nb { na } else { nb }
-	var i: I64 = 0
-	for i < lim {
-		let ba = a.ByteAt(i) as I64
-		let bb = b.ByteAt(i) as I64
-		if ba < bb { return -1 }
-		if ba > bb { return 1 }
-		i += 1
-	}
-	if na < nb { return -1 }
-	if na > nb { return 1 }
-	0
-}
-
 /// Converts `PascalCase` or `camelCase` identifiers to Godot `snake_case` (e.g. `TakeDamage` -> `take_damage`).
 pub fun ToSnakeCase(raw: String) -> String {
-	let s = raw.Trim()
-	if s.Len() == 0 { return "" }
-	let sb = StringBuilder.New()
-	var i: I64 = 0
-	for i < s.Len() {
-		let b = s.ByteAt(i)
-		if b >= b'A' && b <= b'Z' {
-			if i > 0 {
-				let prev = s.ByteAt(i - 1)
-				let prevLowerOrDigit = prev >= b'a' && prev <= b'z' || prev >= b'0' && prev <= b'9'
-				let nextIsLower = i + 1 < s.Len() && s.ByteAt(i + 1) >= b'a' && s.ByteAt(i + 1) <= b'z'
-				if prev != b'_' && (prevLowerOrDigit || nextIsLower && prev >= b'A' && prev <= b'Z') {
-					sb.AppendByte(b'_')
-				}
-			}
-			sb.AppendByte(b + 32u8)
-		} else {
-			sb.AppendByte(b)
-		}
-		i += 1
-	}
-	sb.Build()
-}
-
-fun EscapeLinString(s: String) -> String {
-	let sb = StringBuilder.New()
-	var i: I64 = 0
-	for i < s.Len() {
-		let b = s.ByteAt(i)
-		if b == b'"' {
-			sb.Append("\\\"")
-		} else if b == b'\\' {
-			sb.Append("\\\\")
-		} else if b == b'\n' {
-			sb.Append("\\n")
-		} else if b == b'\r' {
-			sb.Append("\\r")
-		} else {
-			sb.AppendByte(b)
-		}
-		i += 1
-	}
-	sb.Build()
-}
-
-fun StripModulePrefix(raw: String) -> String {
-	let s = raw.Trim()
-	var lastSep: I64 = -1
-	var i: I64 = 0
-	for i < s.Len() {
-		let b = s.ByteAt(i)
-		if b == b'.' || b == b':' {
-			lastSep = i
-		}
-		i += 1
-	}
-	if lastSep >= 0 && lastSep + 1 < s.Len() {
-		return s.Slice(lastSep + 1, s.Len()).Trim()
-	}
-	s
+	gen_kit.ToSnakeCase(raw)
 }
 
 fun StripReceiverSigil(raw: String) -> String {
@@ -300,19 +189,7 @@ fun StripReceiverSigil(raw: String) -> String {
 	if s.StartsWith("^") || s.StartsWith("*") {
 		s = s.Slice(1, s.Len()).Trim()
 	}
-	StripModulePrefix(s)
-}
-
-fun ChooseTypeStr(resolved: String, raw: String) -> String {
-	if resolved.Trim().Len() > 0 { return resolved.Trim() }
-	raw.Trim()
-}
-
-fun AttrsGet(attrs: List[gen.AttrInfo], name: String) -> ?gen.AttrInfo {
-	for a in attrs {
-		if a.name == name { return .Some(a) }
-	}
-	.None
+	bridge_core.StripModulePrefix(s)
 }
 
 fun AttrsAll(attrs: List[gen.AttrInfo], name: String) -> List[gen.AttrInfo] {
@@ -323,22 +200,6 @@ fun AttrsAll(attrs: List[gen.AttrInfo], name: String) -> List[gen.AttrInfo] {
 		}
 	}
 	out
-}
-
-/// Returns the trimmed value of a named or positional attribute argument, or `""` when absent.
-fun AttrArg(attr: gen.AttrInfo, name: String, posIdx: I64) -> String {
-	match attr.Arg(name, posIdx) {
-		.Some(v) => v.Trim()
-		.None => ""
-	}
-}
-
-fun ParseBoolStr(raw: String, fallback: Bool) -> Bool {
-	match AsciiLower(raw.Trim()) {
-		"1" | "true" | "yes" | "on" => true
-		"0" | "false" | "no" | "off" => false
-		_ => fallback
-	}
 }
 
 /// Maps a Lin type expression into the corresponding `GDExtensionVariantType`, or `.None` if unsupported.
@@ -370,12 +231,12 @@ pub fun LinTypeToVariantType(linType: String) -> ?GDExtensionVariantType {
 
 	if s.StartsWith("^") || s.StartsWith("*") { return .Some(.Object) }
 
-	let short = StripModulePrefix(s)
+	let short = bridge_core.StripModulePrefix(s)
 	VariantTypeFromLinTable(short)
 }
 
 fun PropertyHintCodeFromName(hint: String) -> U32 {
-	match AsciiLower(hint.Trim()) {
+	match gen_kit.AsciiLower(hint.Trim()) {
 		"" | "none" => GDEXTENSION_PROPERTY_HINT_NONE
 		"range" => GDEXTENSION_PROPERTY_HINT_RANGE
 		"enum" => GDEXTENSION_PROPERTY_HINT_ENUM
@@ -392,15 +253,7 @@ fun ParseSignalParams(raw: String, file: String, line: I64, diags: List[gen.GenD
 	for piece in trimmed.Split(",") {
 		let item = piece.Trim()
 		if item.Len() == 0 { continue }
-		var colonIdx: I64 = -1
-		var i: I64 = 0
-		for i < item.Len() {
-			if item.ByteAt(i) == b':' {
-				colonIdx = i
-				break
-			}
-			i += 1
-		}
+		let colonIdx = bridge_core.FindByte(item, b':')
 		if colonIdx <= 0 {
 			diags.Push(gen.GenDiagnostic{
 				severity: .Error
@@ -431,7 +284,7 @@ fun ParseSignalParams(raw: String, file: String, line: I64, diags: List[gen.GenD
 pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema {
 	let schema = GodotSchema.New()
 
-	if !IsValidIdent(opts.entrySymbol.Trim()) {
+	if !bridge_core.IsValidCSymbol(opts.entrySymbol.Trim()) {
 		schema.diagnostics.Push(gen.GenDiagnostic{
 			severity: .Error
 			file: "lin.toml"
@@ -439,7 +292,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 			message: "invalid GDExtension entrySymbol \"" + opts.entrySymbol + "\""
 		})
 	}
-	if !IsValidIdent(opts.libName.Trim()) {
+	if !bridge_core.IsValidCSymbol(opts.libName.Trim()) {
 		schema.diagnostics.Push(gen.GenDiagnostic{
 			severity: .Error
 			file: "lin.toml"
@@ -453,7 +306,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 
 	// Pass 1: Extract `@GodotClass` structs, their `@GodotExport` fields, and attached `@GodotSignal` annotations.
 	for st in snap.structs {
-		if let .Some(clsAttr) = AttrsGet(st.attrs, "GodotClass") {
+		if let .Some(clsAttr) = bridge_core.AttrsGet(st.attrs, "GodotClass") {
 			if st.typeParams.Len() > 0 {
 				schema.diagnostics.Push(gen.GenDiagnostic{
 					severity: .Error
@@ -463,9 +316,9 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 				})
 				continue
 			}
-			let rawBase = AttrArg(clsAttr, "base", 0)
+			let rawBase = bridge_core.AttrArgTrimmed(clsAttr, "base", 0)
 			let baseClass = if rawBase.Len() > 0 { rawBase } else { "Node" }
-			if !IsValidIdent(baseClass) {
+			if !bridge_core.IsValidCSymbol(baseClass) {
 				schema.diagnostics.Push(gen.GenDiagnostic{
 					severity: .Error
 					file: st.file
@@ -473,8 +326,8 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 					message: "invalid @GodotClass base class \"" + baseClass + "\" on \"" + st.name + "\""
 				})
 			}
-			let isTool = ParseBoolStr(AttrArg(clsAttr, "tool", 1), false)
-			let icon = AttrArg(clsAttr, "icon", 2)
+			let isTool = bridge_core.ParseBoolFlag(bridge_core.AttrArgTrimmed(clsAttr, "tool", 1), false)
+			let icon = bridge_core.AttrArgTrimmed(clsAttr, "icon", 2)
 
 			if seenClasses.Has(st.name) {
 				schema.diagnostics.Push(gen.GenDiagnostic{
@@ -494,8 +347,8 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 
 			// Struct-level @GodotSignal annotations
 			for sigAttr in AttrsAll(st.attrs, "GodotSignal") {
-				let sigName = AttrArg(sigAttr, "name", 0)
-				if !IsValidIdent(sigName) {
+				let sigName = bridge_core.AttrArgTrimmed(sigAttr, "name", 0)
+				if !bridge_core.IsValidCSymbol(sigName) {
 					schema.diagnostics.Push(gen.GenDiagnostic{
 						severity: .Error
 						file: st.file
@@ -514,7 +367,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 					continue
 				}
 				seenSigs.Add(sigName)
-				let sigParams = ParseSignalParams(AttrArg(sigAttr, "params", 1), st.file, sigAttr.line, schema.diagnostics)
+				let sigParams = ParseSignalParams(bridge_core.AttrArgTrimmed(sigAttr, "params", 1), st.file, sigAttr.line, schema.diagnostics)
 				signals.Push(GodotSignalSpec{
 					className: st.name
 					name: sigName
@@ -526,10 +379,10 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 
 			// Field-level @GodotExport and @GodotSignal annotations
 			for fld in st.fields {
-				if let .Some(expAttr) = AttrsGet(fld.attrs, "GodotExport") {
-					let customName = AttrArg(expAttr, "name", 0)
+				if let .Some(expAttr) = bridge_core.AttrsGet(fld.attrs, "GodotExport") {
+					let customName = bridge_core.AttrArgTrimmed(expAttr, "name", 0)
 					let godotName = if customName.Len() > 0 { customName } else { ToSnakeCase(fld.name) }
-					if !IsValidIdent(godotName) {
+					if !bridge_core.IsValidCSymbol(godotName) {
 						schema.diagnostics.Push(gen.GenDiagnostic{
 							severity: .Error
 							file: st.file
@@ -547,7 +400,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 						})
 						continue
 					}
-					let rawT = ChooseTypeStr(fld.resolvedType, fld.typ)
+					let rawT = bridge_core.ChooseTypeStr(fld.resolvedType, fld.typ)
 					match LinTypeToVariantType(rawT) {
 						.Some(vt) => {
 							seenProps.Add(godotName)
@@ -556,8 +409,8 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 								godotName: godotName
 								linType: rawT
 								variantType: vt
-								hint: AttrArg(expAttr, "hint", 1)
-								hintString: AttrArg(expAttr, "hintString", 2)
+								hint: bridge_core.AttrArgTrimmed(expAttr, "hint", 1)
+								hintString: bridge_core.AttrArgTrimmed(expAttr, "hintString", 2)
 								line: fld.line
 							})
 						}
@@ -570,9 +423,9 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 					}
 				}
 				for sigAttr in AttrsAll(fld.attrs, "GodotSignal") {
-					let customSig = AttrArg(sigAttr, "name", 0)
+					let customSig = bridge_core.AttrArgTrimmed(sigAttr, "name", 0)
 					let sigName = if customSig.Len() > 0 { customSig } else { ToSnakeCase(fld.name) }
-					if !IsValidIdent(sigName) {
+					if !bridge_core.IsValidCSymbol(sigName) {
 						schema.diagnostics.Push(gen.GenDiagnostic{
 							severity: .Error
 							file: st.file
@@ -591,7 +444,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 						continue
 					}
 					seenSigs.Add(sigName)
-					let sigParams = ParseSignalParams(AttrArg(sigAttr, "params", 1), st.file, fld.line, schema.diagnostics)
+					let sigParams = ParseSignalParams(bridge_core.AttrArgTrimmed(sigAttr, "params", 1), st.file, fld.line, schema.diagnostics)
 					signals.Push(GodotSignalSpec{
 						className: st.name
 						name: sigName
@@ -619,7 +472,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 
 	// Pass 2: Attach `@GodotMethod` and function-level `@GodotSignal` to their owning `@GodotClass`.
 	for fn in snap.functions {
-		if let .Some(mAttr) = AttrsGet(fn.attrs, "GodotMethod") {
+		if let .Some(mAttr) = bridge_core.AttrsGet(fn.attrs, "GodotMethod") {
 			if fn.typeParams.Len() > 0 {
 				schema.diagnostics.Push(gen.GenDiagnostic{
 					severity: .Error
@@ -633,10 +486,10 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 			var ownerClass = fn.owner.Trim()
 			var skipFirstParam = false
 			if ownerClass.Len() == 0 {
-				ownerClass = AttrArg(mAttr, "owner", 1)
+				ownerClass = bridge_core.AttrArgTrimmed(mAttr, "owner", 1)
 			}
 			if ownerClass.Len() == 0 && fn.params.Len() > 0 {
-				let candidate = StripReceiverSigil(ChooseTypeStr(fn.params[0].resolvedType, fn.params[0].typ))
+				let candidate = StripReceiverSigil(bridge_core.ChooseTypeStr(fn.params[0].resolvedType, fn.params[0].typ))
 				if seenClasses.Has(candidate) {
 					ownerClass = candidate
 					skipFirstParam = true
@@ -655,9 +508,9 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 				continue
 			}
 
-			let customName = AttrArg(mAttr, "name", 0)
+			let customName = bridge_core.AttrArgTrimmed(mAttr, "name", 0)
 			let godotName = if customName.Len() > 0 { customName } else { ToSnakeCase(fn.name) }
-			if !IsValidIdent(godotName) {
+			if !bridge_core.IsValidCSymbol(godotName) {
 				schema.diagnostics.Push(gen.GenDiagnostic{
 					severity: .Error
 					file: fn.file
@@ -692,7 +545,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 					pi += 1
 					continue
 				}
-				let rawT = ChooseTypeStr(p.resolvedType, p.typ)
+				let rawT = bridge_core.ChooseTypeStr(p.resolvedType, p.typ)
 				let pName = if p.name.Trim().Len() > 0 { p.name.Trim() } else { "arg" + pi.ToString() }
 				match LinTypeToVariantType(rawT) {
 					.Some(vt) => params.Push(GodotParamSpec{ name: pName; linType: rawT; variantType: vt })
@@ -706,7 +559,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 				pi += 1
 			}
 
-			let rawRet = ChooseTypeStr(fn.resolvedRetType, fn.retType)
+			let rawRet = bridge_core.ChooseTypeStr(fn.resolvedRetType, fn.retType)
 			let retVt = match LinTypeToVariantType(rawRet) {
 				.Some(vt) => vt
 				.None => {
@@ -735,13 +588,13 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 
 		// Function-level @GodotSignal annotations
 		for sigAttr in AttrsAll(fn.attrs, "GodotSignal") {
-			let sigName = AttrArg(sigAttr, "name", 0)
-			var ownerClass = AttrArg(sigAttr, "owner", 2)
+			let sigName = bridge_core.AttrArgTrimmed(sigAttr, "name", 0)
+			var ownerClass = bridge_core.AttrArgTrimmed(sigAttr, "owner", 2)
 			if ownerClass.Len() == 0 {
 				ownerClass = fn.owner.Trim()
 			}
 			if ownerClass.Len() == 0 && fn.params.Len() > 0 {
-				let candidate = StripReceiverSigil(ChooseTypeStr(fn.params[0].resolvedType, fn.params[0].typ))
+				let candidate = StripReceiverSigil(bridge_core.ChooseTypeStr(fn.params[0].resolvedType, fn.params[0].typ))
 				if seenClasses.Has(candidate) {
 					ownerClass = candidate
 				}
@@ -758,7 +611,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 				})
 				continue
 			}
-			if !IsValidIdent(sigName) {
+			if !bridge_core.IsValidCSymbol(sigName) {
 				schema.diagnostics.Push(gen.GenDiagnostic{
 					severity: .Error
 					file: fn.file
@@ -784,7 +637,7 @@ pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema
 				})
 				continue
 			}
-			let sigParams = ParseSignalParams(AttrArg(sigAttr, "params", 1), fn.file, sigAttr.line, schema.diagnostics)
+			let sigParams = ParseSignalParams(bridge_core.AttrArgTrimmed(sigAttr, "params", 1), fn.file, sigAttr.line, schema.diagnostics)
 			schema.classes[clsIdx].signals.Push(GodotSignalSpec{
 				className: ownerClass
 				name: sigName

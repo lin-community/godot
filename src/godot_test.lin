@@ -1497,3 +1497,45 @@ fun TestGeneratedBindingsRuntimeClassDbLifecycleWithStubProcs(t: ^testing.Test) 
 	t.Assert(fs.WriteText(runDir + "/src/mf1_runtime_test.lin", runtimeTestSrc).Ok() != .None)
 	t.Equal(RunLinTest(linBin, runDir), 0, "generated bindings must call ClassDB register/unregister via stub procs at runtime")
 }
+
+@Test
+fun TestGenKitEscapingAndSourceSnapshotDelegation(t: ^testing.Test) {
+	// Dollar-interpolation, tab, CR/LF, C0/DEL, and UTF-8 escaping via gen_kit.AppendQuotedLinString
+	let sb1 = StringBuilder.New()
+	AppendLinStringLiteral(sb1, "price=$" + "{amount}\tline1\r\nline2")
+	t.Equal(sb1.Build(), "\"price=\\$" + "{amount}\\tline1\\r\\nline2\"")
+
+	let sb2 = StringBuilder.New()
+	AppendLinStringLiteral(sb2, "\0\x01\x1F\x7F中文_Ω")
+	t.Equal(sb2.Build(), "\"\\x00\\x01\\x1f\\x7f中文_Ω\"")
+
+	let sbField = StringBuilder.New()
+	AppendQuotedField(sbField, "entry_symbol = ", "init$" + "{x}\tok")
+	t.Equal(sbField.Build(), "entry_symbol = \"init\\$" + "{x}\\tok\"\n")
+
+	// ToSnakeCase delegation golden
+	t.Equal(ToSnakeCase("TakeDamage"), "take_damage")
+	t.Equal(ToSnakeCase("HTTPRequest"), "http_request")
+	t.Equal(ToSnakeCase("maxHP"), "max_hp")
+
+	// Source snapshot delegation preserves CRLF, string-embedded //, def ownership, and line numbers
+	let crlfSrc = "@GodotClass(base: \"Node2D\", icon: \"res://icons/hero.svg\") // comment\r\n@GodotSignal(name = \"hp_changed\", params = \"hp:I64\")\r\npub struct Hero {\r\n\t@GodotExport(hint: \"range\", hintString: \"0,100,1\")\r\n\tpub maxHp: I64 = 100\r\n}\r\n\r\ndef Hero {\r\n\t@GodotMethod\r\n\tpub fun TakeDamage(var self, amount: I64) -> I64 {\r\n\t\tamount\r\n\t}\r\n}\r\n"
+	let schema = ExtractSchemaFromSource("src/hero.lin", crlfSrc, GeneratorOptions.Default())
+	t.Assert(!schema.HasErrors())
+	t.Equal(schema.classes.Len(), 1)
+	let hero = schema.classes[0]
+	t.Equal(hero.name, "Hero")
+	t.Equal(hero.baseClass, "Node2D")
+	t.Equal(hero.icon, "res://icons/hero.svg")
+	t.Equal(hero.line, 3)
+	t.Equal(hero.exports.Len(), 1)
+	t.Equal(hero.exports[0].godotName, "max_hp")
+	t.Equal(hero.exports[0].line, 5)
+	t.Equal(hero.methods.Len(), 1)
+	t.Equal(hero.methods[0].godotName, "take_damage")
+	t.Assert(hero.methods[0].isMethod)
+	t.Equal(hero.methods[0].line, 10)
+	t.Equal(hero.signals.Len(), 1)
+	t.Equal(hero.signals[0].name, "hp_changed")
+	t.Equal(hero.signals[0].line, 2)
+}

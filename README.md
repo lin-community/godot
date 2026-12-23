@@ -1,6 +1,8 @@
 # godot
 
-Reusable **Godot 4 (4.2 / 4.3 / 4.4) GDExtension SDK** and **`std.gen` binding & `.gdextension` manifest generator** for Lin, with zero external package dependencies.
+Reusable **Godot 4 (4.2 / 4.3 / 4.4) GDExtension SDK** and **`std.gen` binding & `.gdextension` manifest generator** for Lin.
+
+> **Pure / FFI Boundary**: `godot` is a **non-pure** package because its runtime GDExtension C ABI layer (`src/gdextension.lin`, `src/classdb.lin`) uses `core.ffi` / `std.ffi`. Its `std.gen` codegen and CLI layers depend on the pure-Lin shared helper packages [`lin-community/bridge-core`](https://github.com/lin-community/bridge-core) and [`lin-community/gen-kit`](https://github.com/lin-community/gen-kit).
 
 ## Features
 

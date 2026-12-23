@@ -8,3 +8,5 @@ description_zh = "Godot 4 GDExtension 4.2-4.4 C ABI 开发套件、数学与 Var
 license = "Apache-2.0"
 
 [dependencies]
+bridge_core = { pkg = "lin-community/bridge-core", version = ">=0.1.0" }
+gen_kit = { pkg = "lin-community/gen-kit", version = ">=0.1.0" }

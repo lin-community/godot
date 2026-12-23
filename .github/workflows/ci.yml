@@ -45,6 +45,9 @@ jobs:
       - name: Verify Lin version
         run: lin --version
 
+      - name: Fetch dependencies
+        run: lin fetch .
+
       - name: Format check
         run: lin fmt --check .
 
@@ -74,6 +77,9 @@ jobs:
 
       - name: Verify Lin version
         run: lin --version
+
+      - name: Fetch dependencies
+        run: lin fetch .
 
       - name: Format check
         run: lin fmt --check .

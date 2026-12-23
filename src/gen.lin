@@ -1,8 +1,7 @@
 //! High-level `std.gen` (`phase = "sem"`) runner for Godot 4 GDExtension bindings and `.gdextension` manifests.
 
-import std.fs
+import bridge_core
 import std.gen
-import std.os
 
 /// Generated Godot 4 GDExtension bundle containing Lin registration boilerplate, `.gdextension` manifest, and schema.
 pub struct GeneratedGodotBundle {
@@ -59,29 +58,84 @@ pub fun BuildGenOutput(snap: gen.Snapshot, opts: GeneratorOptions) -> gen.GenOut
 	out
 }
 
-fun EmitToExitCode(out: gen.GenOutput, outputDir: String, diagOutPath: String) -> I64 {
-	match out.EmitTo(outputDir, diagOutPath) {
-		.Ok(status) => status.ExitCode()
-		.Err(e) => {
-			os.WriteStderr("godot: failed to emit generated output: " + e.ToString() + "\n")
-			1
-		}
+fun GodotEmitProfile() -> bridge_core.EmitProfile {
+	bridge_core.EmitProfile{
+		appName: "godot"
+		platformLabel: "Godot"
+		emitErrorDetail: "failed to emit generated output"
+		readInputErrorDetail: "failed to read generator input"
+		snapshotReadPolicy: .EmitDiagnostic
+		snapshotReadDetail: "failed to read semantic snapshot"
 	}
+}
+
+fun GodotCliBindings() -> List[bridge_core.CliBinding] {
+	[bridge_core.CliBinding{
+		key: "entrySymbol"
+		flag: "--entry-symbol"
+		envName: "LIN_GODOT_ENTRY"
+		kind: .StringValue
+	}, bridge_core.CliBinding{
+		key: "libName"
+		flag: "--lib"
+		envName: "LIN_GODOT_LIB"
+		kind: .StringValue
+	}, bridge_core.CliBinding{
+		key: "compat"
+		flag: "--compat"
+		envName: "LIN_GODOT_COMPAT"
+		kind: .StringValue
+	}, bridge_core.CliBinding{
+		key: "binDir"
+		flag: "--bin-dir"
+		envName: "LIN_GODOT_BIN_DIR"
+		kind: .StringValue
+	}, bridge_core.CliBinding{
+		key: "bindingsOut"
+		flag: "--bindings-out"
+		envName: "LIN_GODOT_BINDINGS_OUT"
+		kind: .StringValue
+	}, bridge_core.CliBinding{
+		key: "manifestOut"
+		flag: "--manifest-out"
+		envName: "LIN_GODOT_MANIFEST_OUT"
+		kind: .StringValue
+	}, bridge_core.CliBinding{ key: "reloadable"; envName: "LIN_GODOT_RELOADABLE"; kind: .BoolValue }, bridge_core.CliBinding{ key: "reloadable"; flag: "--no-reloadable"; kind: .SetFalse }, bridge_core.CliBinding{ key: "emitBanner"; flag: "--no-banner"; kind: .SetFalse }]
+}
+
+fun ApplyGodotCliScan(baseOpts: GeneratorOptions, scan: bridge_core.CliScan) -> GeneratorOptions {
+	var opts = baseOpts
+	if let .Some(v) = scan.StringOf("entrySymbol") {
+		opts.entrySymbol = v
+	}
+	if let .Some(v) = scan.StringOf("libName") {
+		opts.libName = v
+	}
+	if let .Some(v) = scan.StringOf("compat") {
+		opts.compatibilityMinimum = v
+	}
+	if let .Some(v) = scan.StringOf("binDir") {
+		opts.binDir = v
+	}
+	if let .Some(v) = scan.StringOf("bindingsOut") {
+		opts.bindingsOutFile = v
+	}
+	if let .Some(v) = scan.StringOf("manifestOut") {
+		opts.manifestOutFile = v
+	}
+	if let .Some(v) = scan.BoolOf("reloadable") {
+		opts.reloadable = v
+	}
+	if let .Some(v) = scan.BoolOf("emitBanner") {
+		opts.emitBanner = v
+	}
+	opts
 }
 
 /// Executes the Godot GDExtension generator against an explicit `std.gen.GenInput` context,
 /// writing generated files, cleaning stale files via `.lin_gen_manifest`, and emitting diagnostics.
 pub fun RunInput(inp: gen.GenInput, opts: GeneratorOptions) -> I64 {
-	let snap = match gen.ParseSnapshot(inp.snapshotJson) {
-		.Ok(s) => s
-		.Err(e) => {
-			var errOut = gen.GenOutput.New()
-			errOut.Error("lin.toml", 1, e.ToString())
-			return EmitToExitCode(errOut, inp.outputDir, inp.diagOutPath)
-		}
-	}
-	let out = BuildGenOutput(snap, opts)
-	EmitToExitCode(out, inp.outputDir, inp.diagOutPath)
+	bridge_core.RunInputChecked(inp, GodotEmitProfile(), (snap) => BuildGenOutput(snap, opts))
 }
 
 struct GodotCliConfig {
@@ -91,112 +145,21 @@ struct GodotCliConfig {
 }
 
 fun ApplyGodotEnvAndArgsOverrides(baseOpts: GeneratorOptions, args: List[String]) -> GodotCliConfig {
-	var opts = baseOpts
-	var customSnapPath = ""
-	var customOutDir = ""
-
-	let envEntry = os.Env("LIN_GODOT_ENTRY").Trim()
-	if envEntry.Len() > 0 {
-		opts.entrySymbol = envEntry
-	}
-	let envLib = os.Env("LIN_GODOT_LIB").Trim()
-	if envLib.Len() > 0 {
-		opts.libName = envLib
-	}
-	let envCompat = os.Env("LIN_GODOT_COMPAT").Trim()
-	if envCompat.Len() > 0 {
-		opts.compatibilityMinimum = envCompat
-	}
-	let envBin = os.Env("LIN_GODOT_BIN_DIR").Trim()
-	if envBin.Len() > 0 {
-		opts.binDir = envBin
-	}
-	let envBind = os.Env("LIN_GODOT_BINDINGS_OUT").Trim()
-	if envBind.Len() > 0 {
-		opts.bindingsOutFile = envBind
-	}
-	let envMan = os.Env("LIN_GODOT_MANIFEST_OUT").Trim()
-	if envMan.Len() > 0 {
-		opts.manifestOutFile = envMan
-	}
-	let envReload = os.Env("LIN_GODOT_RELOADABLE")
-	if envReload.Len() > 0 {
-		opts.reloadable = ParseBoolStr(envReload, opts.reloadable)
-	}
-
-	var i: I64 = 1
-	for i < args.Len() {
-		let a = args[i]
-		if a == "--entry-symbol" && i + 1 < args.Len() {
-			opts.entrySymbol = args[i + 1].Trim()
-			i += 2
-		} else if a == "--lib" && i + 1 < args.Len() {
-			opts.libName = args[i + 1].Trim()
-			i += 2
-		} else if a == "--compat" && i + 1 < args.Len() {
-			opts.compatibilityMinimum = args[i + 1].Trim()
-			i += 2
-		} else if a == "--bin-dir" && i + 1 < args.Len() {
-			opts.binDir = args[i + 1].Trim()
-			i += 2
-		} else if a == "--bindings-out" && i + 1 < args.Len() {
-			opts.bindingsOutFile = args[i + 1].Trim()
-			i += 2
-		} else if a == "--manifest-out" && i + 1 < args.Len() {
-			opts.manifestOutFile = args[i + 1].Trim()
-			i += 2
-		} else if a == "--snapshot" && i + 1 < args.Len() {
-			customSnapPath = args[i + 1].Trim()
-			i += 2
-		} else if a == "--out-dir" && i + 1 < args.Len() {
-			customOutDir = args[i + 1].Trim()
-			i += 2
-		} else if a == "--no-reloadable" {
-			opts.reloadable = false
-			i += 1
-		} else if a == "--no-banner" {
-			opts.emitBanner = false
-			i += 1
-		} else {
-			i += 1
-		}
-	}
-
+	let scan = bridge_core.ScanCliAndEnv(args, GodotCliBindings())
 	GodotCliConfig{
-		opts: opts
-		customSnapPath: customSnapPath
-		customOutDir: customOutDir
+		opts: ApplyGodotCliScan(baseOpts, scan)
+		customSnapPath: scan.snapshotPath
+		customOutDir: scan.outputDir
 	}
 }
 
 /// Entrypoint helper for `lin.toml` `[[generators]]` (`phase = "sem"`) with custom default `GeneratorOptions`.
 /// Honors `LIN_GEN_*` compiler variables, `LIN_GODOT_*` overrides, and standalone CLI flags.
 pub fun RunCliWithOptions(defaultOpts: GeneratorOptions) -> I64 {
-	var inp = match gen.ReadInput() {
-		.Ok(v) => v
-		.Err(e) => {
-			os.WriteStderr("godot: failed to read generator input: " + e.ToString() + "\n")
-			return 1
-		}
-	}
-	let cfg = ApplyGodotEnvAndArgsOverrides(defaultOpts, os.Args())
-	if cfg.customOutDir.Len() > 0 {
-		inp.outputDir = cfg.customOutDir
-	}
-	if inp.snapshotJson.Len() == 0 && cfg.customSnapPath.Len() > 0 {
-		inp.snapshotPath = cfg.customSnapPath
-		match fs.ReadText(cfg.customSnapPath) {
-			.Ok(s) => {
-				inp.snapshotJson = s
-			}
-			.Err(e) => {
-				var errOut = gen.GenOutput.New()
-				errOut.Error(cfg.customSnapPath, 1, "failed to read semantic snapshot \"" + cfg.customSnapPath + "\": " + e.ToString())
-				return EmitToExitCode(errOut, inp.outputDir, inp.diagOutPath)
-			}
-		}
-	}
-	RunInput(inp, cfg.opts)
+	bridge_core.RunGeneratorCli(GodotCliBindings(), GodotEmitProfile(), (snap, scan) => {
+		let opts = ApplyGodotCliScan(defaultOpts, scan)
+		BuildGenOutput(snap, opts)
+	})
 }
 
 /// Standard `pub fun Main() -> I64 { godot.RunCli() }` entrypoint for `lin.toml` `[[generators]]`.

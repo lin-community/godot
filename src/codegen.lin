@@ -1,51 +1,22 @@
 //! Deterministic Godot 4 `.gdextension` manifest and Lin GDExtension binding generator.
 
+import bridge_core
+import gen_kit
 import std.gen
 
 // --- Shared StringBuilder Emit Helpers ---
 
 /// Appends `s` as a double-quoted, escaped Lin source string literal without allocating an intermediate string.
 pub fun AppendLinStringLiteral(sb: StringBuilder, s: String) {
-	sb.AppendByte(b'"')
-	var i: I64 = 0
-	for i < s.Len() {
-		let b = s.ByteAt(i)
-		if b == b'"' {
-			sb.Append("\\\"")
-		} else if b == b'\\' {
-			sb.Append("\\\\")
-		} else if b == b'\n' {
-			sb.Append("\\n")
-		} else if b == b'\r' {
-			sb.Append("\\r")
-		} else {
-			sb.AppendByte(b)
-		}
-		i += 1
-	}
-	sb.AppendByte(b'"')
+	var out = sb
+	gen_kit.AppendQuotedLinString(var out, s)
 }
 
 fun AppendQuotedField(sb: StringBuilder, key: String, value: String) {
-	sb.Append(key)
-	sb.AppendByte(b'"')
-	var i: I64 = 0
-	for i < value.Len() {
-		let b = value.ByteAt(i)
-		if b == b'"' {
-			sb.Append("\\\"")
-		} else if b == b'\\' {
-			sb.Append("\\\\")
-		} else if b == b'\n' {
-			sb.Append("\\n")
-		} else if b == b'\r' {
-			sb.Append("\\r")
-		} else {
-			sb.AppendByte(b)
-		}
-		i += 1
-	}
-	sb.Append("\"\n")
+	var out = sb
+	out.Append(key)
+	gen_kit.AppendQuotedLinString(var out, value)
+	out.AppendByte(b'\n')
 }
 
 // --- Deterministic Sorting Helpers ---
@@ -59,7 +30,7 @@ fun CopyAndSortClasses(src: List[GodotClassSpec]) -> List[GodotClassSpec] {
 	for i < out.Len() {
 		let cur = out[i]
 		var j = i - 1
-		for j >= 0 && CompareStr(out[j].name, cur.name) > 0 {
+		for j >= 0 && bridge_core.CompareStr(out[j].name, cur.name) > 0 {
 			out[j + 1] = out[j]
 			j -= 1
 		}
@@ -78,7 +49,7 @@ fun CopyAndSortMethods(src: List[GodotMethodSpec]) -> List[GodotMethodSpec] {
 	for i < out.Len() {
 		let cur = out[i]
 		var j = i - 1
-		for j >= 0 && CompareStr(out[j].godotName, cur.godotName) > 0 {
+		for j >= 0 && bridge_core.CompareStr(out[j].godotName, cur.godotName) > 0 {
 			out[j + 1] = out[j]
 			j -= 1
 		}
@@ -97,7 +68,7 @@ fun CopyAndSortSignals(src: List[GodotSignalSpec]) -> List[GodotSignalSpec] {
 	for i < out.Len() {
 		let cur = out[i]
 		var j = i - 1
-		for j >= 0 && CompareStr(out[j].name, cur.name) > 0 {
+		for j >= 0 && bridge_core.CompareStr(out[j].name, cur.name) > 0 {
 			out[j + 1] = out[j]
 			j -= 1
 		}
