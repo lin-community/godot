@@ -120,6 +120,12 @@ fun FindLocalPkgDir() -> String {
 	""
 }
 
+fun SeedLockfile(pkgDir: String, dstDir: String) {
+	if let .Ok(lockSrc) = fs.ReadText(pkgDir + "/lin.lock") {
+		_ = fs.WriteText(dstDir + "/lin.lock", lockSrc)
+	}
+}
+
 fun RelPathFromDir(fromDir: String, targetDir: String) -> String {
 	let sb = StringBuilder.New()
 	var segCount: I64 = 0
@@ -495,7 +501,7 @@ fun TestClassDBRegistrationWithStubProcTable(t: ^testing.Test) {
 
 	match cdb.RegisterRegistry(reg) {
 		.Ok(_) => {}
-		.Err(e) => t.Assert(false, e)
+		.Err(e) => t.Assert(false, e.ToString())
 	}
 
 	t.Equal(StubLogCount(), 5)
@@ -507,7 +513,7 @@ fun TestClassDBRegistrationWithStubProcTable(t: ^testing.Test) {
 
 	match cdb.UnregisterRegistry(reg) {
 		.Ok(_) => {}
-		.Err(e) => t.Assert(false, e)
+		.Err(e) => t.Assert(false, e.ToString())
 	}
 	t.Equal(StubLogCount(), 7)
 	t.Equal(StubLogAt(5), "unregister|AlphaChild|lib=ok")
@@ -545,13 +551,13 @@ fun TestClassDBDestructorsAndArgumentsMetadata(t: ^testing.Test) {
 	// Register class, multi-arg method, zero-arg method, property with hintString, signals, and unregister.
 	match cdb.RegisterClass("Player", "Node2D", false) {
 		.Ok(_) => {}
-		.Err(e) => t.Assert(false, e)
+		.Err(e) => t.Assert(false, e.ToString())
 	}
 
 	// Method with parameters must pass non-null argumentsMetadata filled with NONE (0)
 	match cdb.RegisterMethod("Player", RegisteredMethod.New("move_to", [.Vector2, .Float, .Bool], .Int)) {
 		.Ok(_) => {}
-		.Err(e) => t.Assert(false, e)
+		.Err(e) => t.Assert(false, e.ToString())
 	}
 	t.Assert(unsafe gStubLastMethodMetaNonNull, "argumentsMetadata must be non-null when paramTypes.Len() > 0")
 	t.Assert(unsafe gStubLastMethodMetaAllNone, "every argumentsMetadata element must be GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE")
@@ -560,25 +566,25 @@ fun TestClassDBDestructorsAndArgumentsMetadata(t: ^testing.Test) {
 	// Zero-arg method keeps argumentsMetadata null
 	match cdb.RegisterMethod("Player", RegisteredMethod.New("reset", [], .Nil)) {
 		.Ok(_) => {}
-		.Err(e) => t.Assert(false, e)
+		.Err(e) => t.Assert(false, e.ToString())
 	}
 	t.Assert(!(unsafe gStubLastMethodMetaNonNull), "argumentsMetadata should be null when paramTypes.Len() == 0")
 
 	match cdb.RegisterProperty("Player", RegisteredProperty.New("speed", .Float, "get_speed", "set_speed").WithHint(1u32, "0,1000,1")) {
 		.Ok(_) => {}
-		.Err(e) => t.Assert(false, e)
+		.Err(e) => t.Assert(false, e.ToString())
 	}
 	match cdb.RegisterSignal("Player", RegisteredSignal.New("moved", ["pos", "speed"], [.Vector2, .Float])) {
 		.Ok(_) => {}
-		.Err(e) => t.Assert(false, e)
+		.Err(e) => t.Assert(false, e.ToString())
 	}
 	match cdb.RegisterSignal("Player", RegisteredSignal.New("stopped", [], [])) {
 		.Ok(_) => {}
-		.Err(e) => t.Assert(false, e)
+		.Err(e) => t.Assert(false, e.ToString())
 	}
 	match cdb.UnregisterClass("Player") {
 		.Ok(_) => {}
-		.Err(e) => t.Assert(false, e)
+		.Err(e) => t.Assert(false, e.ToString())
 	}
 
 	// Every native String and StringName allocation must invoke its exact matching destructor before free.
@@ -640,23 +646,38 @@ fun TestClassDBFailureHandlingAndValidation(t: ^testing.Test) {
 
 	match cdb.RegisterClass("", "Node", false) {
 		.Ok(_) => t.Assert(false)
-		.Err(e) => t.Assert(e.Contains("class name"))
+		.Err(e) => {
+			t.Assert(e.kind == .InvalidInput)
+			t.Assert(e.message.Contains("class name"))
+		}
 	}
 	match cdb.RegisterClass("ValidClass", "", false) {
 		.Ok(_) => t.Assert(false)
-		.Err(e) => t.Assert(e.Contains("base class"))
+		.Err(e) => {
+			t.Assert(e.kind == .InvalidInput)
+			t.Assert(e.message.Contains("base class"))
+		}
 	}
 	match cdb.RegisterMethod("ValidClass", RegisteredMethod.New("", [], .Nil)) {
 		.Ok(_) => t.Assert(false)
-		.Err(e) => t.Assert(e.Contains("method name"))
+		.Err(e) => {
+			t.Assert(e.kind == .InvalidInput)
+			t.Assert(e.message.Contains("method name"))
+		}
 	}
 	match cdb.RegisterSignal("ValidClass", RegisteredSignal.New("mismatch", ["a"], [])) {
 		.Ok(_) => t.Assert(false)
-		.Err(e) => t.Assert(e.Contains("length mismatch"))
+		.Err(e) => {
+			t.Assert(e.kind == .InvalidInput)
+			t.Assert(e.message.Contains("length mismatch"))
+		}
 	}
 	match cdb.UnregisterClass("") {
 		.Ok(_) => t.Assert(false)
-		.Err(e) => t.Assert(e.Contains("class name"))
+		.Err(e) => {
+			t.Assert(e.kind == .InvalidInput)
+			t.Assert(e.message.Contains("class name"))
+		}
 	}
 	// All invalid calls rejected before allocating/recording anything
 	t.Equal(StubLogCount(), 0)
@@ -664,7 +685,7 @@ fun TestClassDBFailureHandlingAndValidation(t: ^testing.Test) {
 	// Valid zero-argument signal passes a null argument array with count 0
 	match cdb.RegisterSignal("ValidClass", RegisteredSignal.New("ping", [], [])) {
 		.Ok(_) => {}
-		.Err(e) => t.Assert(false, e)
+		.Err(e) => t.Assert(false, e.ToString())
 	}
 	t.Equal(StubLogCount(), 1)
 	t.Equal(StubLogAt(0), "signal|ValidClass|ping|argc=0|lib=ok")
@@ -672,7 +693,7 @@ fun TestClassDBFailureHandlingAndValidation(t: ^testing.Test) {
 	// Valid Unit-return zero-arg method
 	match cdb.RegisterMethod("ValidClass", RegisteredMethod.New("noop", [], .Nil)) {
 		.Ok(_) => {}
-		.Err(e) => t.Assert(false, e)
+		.Err(e) => t.Assert(false, e.ToString())
 	}
 	t.Equal(StubLogCount(), 2)
 	t.Equal(StubLogAt(1), "method|ValidClass|noop|flags=1|hasRet=0|argc=0|lib=ok")
@@ -833,18 +854,28 @@ fun TestExtensionRegistryAndLifecycleOrdering(t: ^testing.Test) {
 	// Duplicate class rejected
 	match reg.RegisterClass("Player", "Node2D") {
 		.Ok(_) => t.Assert(false)
-		.Err(e) => t.Assert(e.Contains("duplicate Godot class"))
+		.Err(e) => {
+			t.Assert(e.kind == .Duplicate)
+			t.Assert(e.message.Contains("duplicate Godot class"))
+			t.Assert(e.ToString().Contains("duplicate: "))
+		}
 	}
 	// Unknown class rejected for method/property/signal
 	match reg.RegisterMethod("Missing", RegisteredMethod.New("foo", [], .Nil)) {
 		.Ok(_) => t.Assert(false)
-		.Err(e) => t.Assert(e.Contains("unknown Godot class"))
+		.Err(e) => {
+			t.Assert(e.kind == .NotFound)
+			t.Assert(e.message.Contains("unknown Godot class"))
+		}
 	}
 
 	t.Assert(reg.RegisterProperty("Player", RegisteredProperty.New("speed", .Float, "get_speed", "set_speed")).Ok() != .None)
 	match reg.RegisterProperty("Player", RegisteredProperty.New("speed", .Float, "get_speed", "set_speed")) {
 		.Ok(_) => t.Assert(false)
-		.Err(e) => t.Assert(e.Contains("duplicate property"))
+		.Err(e) => {
+			t.Assert(e.kind == .Duplicate)
+			t.Assert(e.message.Contains("duplicate property"))
+		}
 	}
 
 	t.Assert(reg.RegisterMethod("Player", RegisteredMethod.New("take_damage", [.Int], .Int)).Ok() != .None)
@@ -1170,6 +1201,7 @@ fun TestEndToEndStdGenAndGeneratedLinCompilesCleanly(t: ^testing.Test) {
 		"""
 
 	t.Assert(fs.WriteText(appDir + "/lin.toml", tomlSrc).Ok() != .None)
+	SeedLockfile(pkgDir, appDir)
 	t.Assert(fs.WriteText(appDir + "/godot_gen.lin", genEntry).Ok() != .None)
 	t.Assert(fs.WriteText(appDir + "/src/player.lin", playerSrc).Ok() != .None)
 
@@ -1201,6 +1233,7 @@ fun TestEndToEndStdGenAndGeneratedLinCompilesCleanly(t: ^testing.Test) {
 		godot = { path = "__PKG_DIR__" }
 		""".Replace("__PKG_DIR__", relPkgVerify)
 	t.Assert(fs.WriteText(verifyDir + "/lin.toml", verifyToml).Ok() != .None)
+	SeedLockfile(pkgDir, verifyDir)
 	t.Assert(fs.WriteText(verifyDir + "/src/godot_bindings.gen.lin", genLin).Ok() != .None)
 
 	t.Equal(RunLinCheck(linBin, verifyDir), 0, "generated godot_bindings.gen.lin must compile cleanly under lin check --deny-warnings")
@@ -1327,6 +1360,7 @@ fun TestGeneratedBindingsRuntimeClassDbLifecycleWithStubProcs(t: ^testing.Test) 
 		godot = { path = "__PKG_DIR__" }
 		""".Replace("__PKG_DIR__", relPkg)
 	t.Assert(fs.WriteText(runDir + "/lin.toml", tomlSrc).Ok() != .None)
+	SeedLockfile(pkgDir, runDir)
 	t.Assert(fs.WriteText(runDir + "/src/godot_bindings.gen.lin", bundle.bindingsLin).Ok() != .None)
 
 	let runtimeTestSrc = """
@@ -1538,4 +1572,27 @@ fun TestGenKitEscapingAndSourceSnapshotDelegation(t: ^testing.Test) {
 	t.Equal(hero.signals.Len(), 1)
 	t.Equal(hero.signals[0].name, "hp_changed")
 	t.Equal(hero.signals[0].line, 2)
+}
+
+@Test
+fun TestGodotErrorEqAndToString(t: ^testing.Test) {
+	let e1 = GodotError.New(.InvalidInput, "bad name")
+	let e2 = GodotError.New(.InvalidInput, "bad name")
+	let e3 = GodotError.New(.Duplicate, "bad name")
+	let e4 = GodotError.New(.NotFound, "missing")
+	let e5 = GodotError.New(.Allocation, "oom")
+	let e6 = GodotError.New(.Internal, "boom")
+
+	t.Assert(e1 == e2)
+	t.Assert(e1 != e3)
+	t.Assert(e1.kind == .InvalidInput)
+	t.Assert(e1.kind != .Duplicate)
+	t.Equal(e1.ToString(), "invalid_input: bad name")
+	t.Equal(e3.ToString(), "duplicate: bad name")
+	t.Equal(e4.ToString(), "not_found: missing")
+	t.Equal(e5.ToString(), "allocation: oom")
+	t.Equal(e6.ToString(), "internal: boom")
+	t.Equal(WrapClassDbError("godot: StringName value contains an interior NUL byte or failed to allocate").kind, .InvalidInput)
+	t.Equal(WrapClassDbError("godot: failed to allocate native String storage").kind, .Allocation)
+	t.Equal(WrapClassDbError("unexpected").kind, .Internal)
 }

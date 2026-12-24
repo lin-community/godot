@@ -19,19 +19,19 @@ pub fun Main() -> I64 {
 	// 2. Drive the headless ExtensionRegistry lifecycle (no Godot host needed).
 	var reg = godot.ExtensionRegistry.New("demo_gdext_init")
 	if let .Err(e) = reg.RegisterClassWithOptions("PlayerNode", "Node2D", false) {
-		Println("error: " + e)
+		Println("error: " + e.ToString())
 		return 1
 	}
 	if let .Err(e) = reg.RegisterProperty("PlayerNode", godot.RegisteredProperty.New("speed", .Float, "get_speed", "set_speed").WithHint(godot.GDEXTENSION_PROPERTY_HINT_RANGE, "0,1000,1")) {
-		Println("error: " + e)
+		Println("error: " + e.ToString())
 		return 1
 	}
 	if let .Err(e) = reg.RegisterMethod("PlayerNode", godot.RegisteredMethod.New("take_damage", [.Int], .Int)) {
-		Println("error: " + e)
+		Println("error: " + e.ToString())
 		return 1
 	}
 	if let .Err(e) = reg.RegisterSignal("PlayerNode", godot.RegisteredSignal.New("health_changed", ["new_health"], [.Int])) {
-		Println("error: " + e)
+		Println("error: " + e.ToString())
 		return 1
 	}
 	reg.InitializeAll()

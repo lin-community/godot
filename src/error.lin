@@ -1,0 +1,78 @@
+//! Structured error types for Godot 4 GDExtension registry and ClassDB registration operations.
+
+/// Classification of Godot 4 GDExtension registry and ClassDB registration errors.
+pub enum GodotErrorKind {
+	InvalidInput
+	Duplicate
+	NotFound
+	Allocation
+	Internal
+}
+
+def GodotErrorKind: Eq {
+	/// Returns `true` when both error kinds are identical.
+	pub fun Eq(self, other: GodotErrorKind) -> Bool {
+		match self {
+			.InvalidInput => match other {
+				.InvalidInput => true
+				_ => false
+			}
+			.Duplicate => match other {
+				.Duplicate => true
+				_ => false
+			}
+			.NotFound => match other {
+				.NotFound => true
+				_ => false
+			}
+			.Allocation => match other {
+				.Allocation => true
+				_ => false
+			}
+			.Internal => match other {
+				.Internal => true
+				_ => false
+			}
+		}
+	}
+}
+
+def GodotErrorKind: ToString {
+	/// Returns a stable snake_case label for this error kind.
+	pub fun ToString(self) -> String {
+		match self {
+			.InvalidInput => "invalid_input"
+			.Duplicate => "duplicate"
+			.NotFound => "not_found"
+			.Allocation => "allocation"
+			.Internal => "internal"
+		}
+	}
+}
+
+/// Structured error returned by fallible Godot 4 registry and ClassDB registration functions.
+pub struct GodotError {
+	pub kind: GodotErrorKind
+	pub message: String
+}
+
+def GodotError {
+	/// Creates a new `GodotError` with the given `kind` and `message`.
+	pub fun New(kind: GodotErrorKind, message: String) -> GodotError {
+		GodotError{ kind: kind; message: message }
+	}
+}
+
+def GodotError: Eq {
+	/// Returns `true` when both errors share the same `kind` and `message`.
+	pub fun Eq(self, other: GodotError) -> Bool {
+		self.kind == other.kind && self.message == other.message
+	}
+}
+
+def GodotError: ToString {
+	/// Formats this error as `kind: message`.
+	pub fun ToString(self) -> String {
+		self.kind.ToString() + ": " + self.message
+	}
+}

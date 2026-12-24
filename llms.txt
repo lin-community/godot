@@ -26,16 +26,23 @@ Real Godot 4 ClassDB registration wrappers resolving GDExtension interface procs
 - `pub const GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE: I32`
 - `pub struct GDExtensionClassDB { pub iface: GDExtensionInterface pub stringNameNewUtf8: ffi.CFunc[Func(*ffi.CVoid,*U8)->Unit] pub stringNewUtf8: ffi.CFunc[Func(*ffi.CVoid,*U8)->Unit] pub stringDestructor: Option[ffi.CFunc[Func(*ffi.CVoid)->Unit]] pub stringNameDestructor: Option[ffi.CFunc[Func(*ffi.CVoid)->Unit]] pub registerClass2: ffi.CFunc[Func(Option[*ffi.CVoid],Option[*ffi.CVoid],Option[*ffi.CVoid],*GDExtensionClassCreationInfo2)->Unit] pub registerMethod: ffi.CFunc[Func(Option[*ffi.CVoid],Option[*ffi.CVoid],*GDExtensionClassMethodInfo)->Unit] pub registerProperty: ffi.CFunc[Func(Option[*ffi.CVoid],Option[*ffi.CVoid],*GDExtensionPropertyInfo,Option[*ffi.CVoid],Option[*ffi.CVoid])->Unit] pub registerSignal: ffi.CFunc[Func(Option[*ffi.CVoid],Option[*ffi.CVoid],Option[*ffi.CVoid],Option[*GDExtensionPropertyInfo],I64)->Unit] pub unregisterClass: ffi.CFunc[Func(Option[*ffi.CVoid],Option[*ffi.CVoid])->Unit] }` — Cached Godot ClassDB registration/unregistration entry points resolved from `GDExtensionInterface`.
 - `pub fun GDExtensionClassDB.New(iface: GDExtensionInterface) -> Result[GDExtensionClassDB,String]` — Resolves all ClassDB and string-construction procs through `iface.Proc`.
-- `pub fun GDExtensionClassDB.RegisterClass(self, className: String, baseClass: String, isTool: Bool) -> Result[Unit,String]` — Registers a class in Godot's real `ClassDB` through `classdb_register_extension_class2`.
-- `pub fun GDExtensionClassDB.RegisterMethod(self, className: String, method: RegisteredMethod) -> Result[Unit,String]` — Registers a method on `className` through `classdb_register_extension_class_method`.
-- `pub fun GDExtensionClassDB.RegisterProperty(self, className: String, prop: RegisteredProperty) -> Result[Unit,String]` — Registers a property on `className` through `classdb_register_extension_class_property`.
-- `pub fun GDExtensionClassDB.RegisterSignal(self, className: String, sig: RegisteredSignal) -> Result[Unit,String]` — Registers a signal on `className` through `classdb_register_extension_class_signal`.
-- `pub fun GDExtensionClassDB.UnregisterClass(self, className: String) -> Result[Unit,String]` — Unregisters `className` from Godot's real `ClassDB` through `classdb_unregister_extension_class`.
-- `pub fun GDExtensionClassDB.RegisterRegistry(self, reg: ExtensionRegistry) -> Result[Unit,String]` — Registers every class/member from an `ExtensionRegistry` with Godot's real `ClassDB`.
-- `pub fun GDExtensionClassDB.UnregisterRegistry(self, reg: ExtensionRegistry) -> Result[Unit,String]` — Unregisters every class from an `ExtensionRegistry`; subclasses are removed before their parents.
+- `pub fun GDExtensionClassDB.RegisterClass(self, className: String, baseClass: String, isTool: Bool) -> Result[Unit,GodotError]` — Registers a class in Godot's real `ClassDB` through `classdb_register_extension_class2`.
+- `pub fun GDExtensionClassDB.RegisterMethod(self, className: String, method: RegisteredMethod) -> Result[Unit,GodotError]` — Registers a method on `className` through `classdb_register_extension_class_method`.
+- `pub fun GDExtensionClassDB.RegisterProperty(self, className: String, prop: RegisteredProperty) -> Result[Unit,GodotError]` — Registers a property on `className` through `classdb_register_extension_class_property`.
+- `pub fun GDExtensionClassDB.RegisterSignal(self, className: String, sig: RegisteredSignal) -> Result[Unit,GodotError]` — Registers a signal on `className` through `classdb_register_extension_class_signal`.
+- `pub fun GDExtensionClassDB.UnregisterClass(self, className: String) -> Result[Unit,GodotError]` — Unregisters `className` from Godot's real `ClassDB` through `classdb_unregister_extension_class`.
+- `pub fun GDExtensionClassDB.RegisterRegistry(self, reg: ExtensionRegistry) -> Result[Unit,GodotError]` — Registers every class/member from an `ExtensionRegistry` with Godot's real `ClassDB`.
+- `pub fun GDExtensionClassDB.UnregisterRegistry(self, reg: ExtensionRegistry) -> Result[Unit,GodotError]` — Unregisters every class from an `ExtensionRegistry`; subclasses are removed before their parents.
 - `pub fun AppendLinStringLiteral(sb: StringBuilder, s: String)` — Appends `s` as a double-quoted, escaped Lin source string literal without allocating an intermediate string.
 - `pub fun GenerateGdExtensionManifest(opts: GeneratorOptions) -> String` — Generates a standard Godot 4 `.gdextension` manifest mapping all 7 desktop, mobile, and WebAssembly targets
 - `pub fun GenerateLinBindings(schema: GodotSchema, opts: GeneratorOptions) -> String` — Generates deterministic, warning-free Lin GDExtension registration boilerplate (`godot_bindings.gen.lin`)
+- `pub enum GodotErrorKind { InvalidInput Duplicate NotFound Allocation Internal }` — Classification of Godot 4 GDExtension registry and ClassDB registration errors.
+- `pub fun GodotErrorKind.Eq(self, other: GodotErrorKind) -> Bool` — Returns `true` when both error kinds are identical.
+- `pub fun GodotErrorKind.ToString(self) -> String` — Returns a stable snake_case label for this error kind.
+- `pub struct GodotError { pub kind: GodotErrorKind pub message: String }` — Structured error returned by fallible Godot 4 registry and ClassDB registration functions.
+- `pub fun GodotError.New(kind: GodotErrorKind, message: String) -> GodotError` — Creates a new `GodotError` with the given `kind` and `message`.
+- `pub fun GodotError.Eq(self, other: GodotError) -> Bool` — Returns `true` when both errors share the same `kind` and `message`.
+- `pub fun GodotError.ToString(self) -> String` — Formats this error as `kind: message`.
 - `pub const GDEXTENSION_INITIALIZATION_CORE: I32`
 - `pub const GDEXTENSION_INITIALIZATION_SERVERS: I32`
 - `pub const GDEXTENSION_INITIALIZATION_SCENE: I32`
@@ -165,11 +172,11 @@ Real Godot 4 ClassDB registration wrappers resolving GDExtension interface procs
 - `pub struct LifecycleHook { pub level: GDExtensionInitializationLevel pub name: String pub onInit: Option[Func()->Unit] pub onDeinit: Option[Func()->Unit] }` — Lifecycle callback entry executed during `InitializeLevel` / `DeinitializeLevel`.
 - `pub struct ExtensionRegistry { pub entrySymbol: String pub classes: List[RegisteredClass] pub hooks: List[LifecycleHook] pub initializedLevels: List[GDExtensionInitializationLevel] pub lifecycleLog: List[String] }` — Headless-testable runtime registry for Godot 4 GDExtension classes, methods, properties, signals, and lifecycle stages.
 - `pub fun ExtensionRegistry.New(entrySymbol: String) -> ExtensionRegistry` — Creates a new empty `ExtensionRegistry` bound to `entrySymbol`.
-- `pub fun ExtensionRegistry.RegisterClass(var self, name: String, baseClass: String) -> Result[Unit,String]` — Registers a GDExtension class inheriting from `baseClass`.
-- `pub fun ExtensionRegistry.RegisterClassWithOptions(var self, name: String, baseClass: String, isTool: Bool) -> Result[Unit,String]` — Registers a GDExtension class with explicit `isTool` flag.
-- `pub fun ExtensionRegistry.RegisterMethod(var self, className: String, method: RegisteredMethod) -> Result[Unit,String]` — Registers a method on an already-registered class `className`.
-- `pub fun ExtensionRegistry.RegisterProperty(var self, className: String, prop: RegisteredProperty) -> Result[Unit,String]` — Registers a property on an already-registered class `className`.
-- `pub fun ExtensionRegistry.RegisterSignal(var self, className: String, sig: RegisteredSignal) -> Result[Unit,String]` — Registers a signal on an already-registered class `className`.
+- `pub fun ExtensionRegistry.RegisterClass(var self, name: String, baseClass: String) -> Result[Unit,GodotError]` — Registers a GDExtension class inheriting from `baseClass`.
+- `pub fun ExtensionRegistry.RegisterClassWithOptions(var self, name: String, baseClass: String, isTool: Bool) -> Result[Unit,GodotError]` — Registers a GDExtension class with explicit `isTool` flag.
+- `pub fun ExtensionRegistry.RegisterMethod(var self, className: String, method: RegisteredMethod) -> Result[Unit,GodotError]` — Registers a method on an already-registered class `className`.
+- `pub fun ExtensionRegistry.RegisterProperty(var self, className: String, prop: RegisteredProperty) -> Result[Unit,GodotError]` — Registers a property on an already-registered class `className`.
+- `pub fun ExtensionRegistry.RegisterSignal(var self, className: String, sig: RegisteredSignal) -> Result[Unit,GodotError]` — Registers a signal on an already-registered class `className`.
 - `pub fun ExtensionRegistry.OnLevel(var self, level: GDExtensionInitializationLevel, name: String, onInit: Option[Func()->Unit], onDeinit: Option[Func()->Unit])` — Registers `onInit` and `onDeinit` lifecycle hooks for `level`.
 - `pub fun ExtensionRegistry.InitializeLevel(var self, level: GDExtensionInitializationLevel)` — Runs all `onInit` hooks registered for `level` in registration order.
 - `pub fun ExtensionRegistry.DeinitializeLevel(var self, level: GDExtensionInitializationLevel)` — Runs all `onDeinit` hooks registered for `level` in reverse registration order.

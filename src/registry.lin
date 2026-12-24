@@ -107,17 +107,23 @@ def ExtensionRegistry {
 
 	/// Registers a GDExtension class inheriting from `baseClass`.
 
-	pub fun RegisterClass(var self, name: String, baseClass: String) -> Unit ! String {
+	pub fun RegisterClass(var self, name: String, baseClass: String) -> Unit ! GodotError {
 		self.RegisterClassWithOptions(name, baseClass, false)
 	}
 
 	/// Registers a GDExtension class with explicit `isTool` flag.
 
-	pub fun RegisterClassWithOptions(var self, name: String, baseClass: String, isTool: Bool) -> Unit ! String {
-		if name.Len() == 0 { return .Err("class name must not be empty") }
-		if baseClass.Len() == 0 { return .Err("base class name must not be empty") }
+	pub fun RegisterClassWithOptions(var self, name: String, baseClass: String, isTool: Bool) -> Unit ! GodotError {
+		if name.Len() == 0 {
+			return .Err(GodotError.New(.InvalidInput, "class name must not be empty"))
+		}
+		if baseClass.Len() == 0 {
+			return .Err(GodotError.New(.InvalidInput, "base class name must not be empty"))
+		}
 		for c in self.classes {
-			if c.name == name { return .Err("duplicate Godot class registration: " + name) }
+			if c.name == name {
+				return .Err(GodotError.New(.Duplicate, "duplicate Godot class registration: " + name))
+			}
 		}
 		self.classes.Push(RegisteredClass{
 			name: name
@@ -132,14 +138,16 @@ def ExtensionRegistry {
 
 	/// Registers a method on an already-registered class `className`.
 
-	pub fun RegisterMethod(var self, className: String, method: RegisteredMethod) -> Unit ! String {
-		if method.name.Len() == 0 { return .Err("method name must not be empty") }
+	pub fun RegisterMethod(var self, className: String, method: RegisteredMethod) -> Unit ! GodotError {
+		if method.name.Len() == 0 {
+			return .Err(GodotError.New(.InvalidInput, "method name must not be empty"))
+		}
 		var i: I64 = 0
 		for i < self.classes.Len() {
 			if self.classes[i].name == className {
 				for existing in self.classes[i].methods {
 					if existing.name == method.name {
-						return .Err("duplicate method \"" + method.name + "\" on class \"" + className + "\"")
+						return .Err(GodotError.New(.Duplicate, "duplicate method \"" + method.name + "\" on class \"" + className + "\""))
 					}
 				}
 				self.classes[i].methods.Push(method)
@@ -147,19 +155,21 @@ def ExtensionRegistry {
 			}
 			i += 1
 		}
-		.Err("unknown Godot class: " + className)
+		.Err(GodotError.New(.NotFound, "unknown Godot class: " + className))
 	}
 
 	/// Registers a property on an already-registered class `className`.
 
-	pub fun RegisterProperty(var self, className: String, prop: RegisteredProperty) -> Unit ! String {
-		if prop.name.Len() == 0 { return .Err("property name must not be empty") }
+	pub fun RegisterProperty(var self, className: String, prop: RegisteredProperty) -> Unit ! GodotError {
+		if prop.name.Len() == 0 {
+			return .Err(GodotError.New(.InvalidInput, "property name must not be empty"))
+		}
 		var i: I64 = 0
 		for i < self.classes.Len() {
 			if self.classes[i].name == className {
 				for existing in self.classes[i].properties {
 					if existing.name == prop.name {
-						return .Err("duplicate property \"" + prop.name + "\" on class \"" + className + "\"")
+						return .Err(GodotError.New(.Duplicate, "duplicate property \"" + prop.name + "\" on class \"" + className + "\""))
 					}
 				}
 				self.classes[i].properties.Push(prop)
@@ -167,22 +177,24 @@ def ExtensionRegistry {
 			}
 			i += 1
 		}
-		.Err("unknown Godot class: " + className)
+		.Err(GodotError.New(.NotFound, "unknown Godot class: " + className))
 	}
 
 	/// Registers a signal on an already-registered class `className`.
 
-	pub fun RegisterSignal(var self, className: String, sig: RegisteredSignal) -> Unit ! String {
-		if sig.name.Len() == 0 { return .Err("signal name must not be empty") }
+	pub fun RegisterSignal(var self, className: String, sig: RegisteredSignal) -> Unit ! GodotError {
+		if sig.name.Len() == 0 {
+			return .Err(GodotError.New(.InvalidInput, "signal name must not be empty"))
+		}
 		if sig.paramNames.Len() != sig.paramTypes.Len() {
-			return .Err("signal parameter names and types length mismatch on \"" + sig.name + "\"")
+			return .Err(GodotError.New(.InvalidInput, "signal parameter names and types length mismatch on \"" + sig.name + "\""))
 		}
 		var i: I64 = 0
 		for i < self.classes.Len() {
 			if self.classes[i].name == className {
 				for existing in self.classes[i].signals {
 					if existing.name == sig.name {
-						return .Err("duplicate signal \"" + sig.name + "\" on class \"" + className + "\"")
+						return .Err(GodotError.New(.Duplicate, "duplicate signal \"" + sig.name + "\" on class \"" + className + "\""))
 					}
 				}
 				self.classes[i].signals.Push(sig)
@@ -190,7 +202,7 @@ def ExtensionRegistry {
 			}
 			i += 1
 		}
-		.Err("unknown Godot class: " + className)
+		.Err(GodotError.New(.NotFound, "unknown Godot class: " + className))
 	}
 
 	/// Registers `onInit` and `onDeinit` lifecycle hooks for `level`.

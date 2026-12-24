@@ -10,8 +10,8 @@
   - 与 `gdextension_interface.h` 精确对应的 `@ReprC` C ABI 结构体：`GDExtensionInitialization`、`GDExtensionCallError`、`GDExtensionPropertyInfo`、`GDExtensionClassMethodInfo`、`GDExtensionClassCreationInfo2`。
   - 标准 `GDExtensionInitializationLevel`、`GDExtensionVariantType`（`Nil`..`PackedVector4Array`）、方法标志、属性提示与使用标志。
   - `GDExtensionInterface` 过程查找封装（`Proc` / `HasProc`）以及 `PopulateInitialization(...)` 入口辅助函数。
-  - `GDExtensionClassDB` 通过 `GDExtensionInterface.Proc` 解析 `string_name_new_with_utf8_chars`、`string_new_with_utf8_chars`、`classdb_register_extension_class2`、`classdb_register_extension_class_method`、`classdb_register_extension_class_property`、`classdb_register_extension_class_signal` 与 `classdb_unregister_extension_class` 的 `core.ffi.CFunc` 包装器，在构造阶段检查空指针或缺失过程，在注册调用阶段校验参数。
-  - 支持无头测试的 `ExtensionRegistry`，按初始化阶段管理类、方法、属性、信号及正向/反向生命周期回调。
+  - `GDExtensionClassDB` 通过 `GDExtensionInterface.Proc` 解析 `string_name_new_with_utf8_chars`、`string_new_with_utf8_chars`、`classdb_register_extension_class2`、`classdb_register_extension_class_method`、`classdb_register_extension_class_property`、`classdb_register_extension_class_signal` 与 `classdb_unregister_extension_class` 的 `core.ffi.CFunc` 包装器，在构造阶段检查空指针或缺失过程，在注册调用阶段校验参数并返回结构化 `GodotError`（`GodotErrorKind`）。
+  - 支持无头测试的 `ExtensionRegistry`，按初始化阶段管理类、方法、属性、信号及正向/反向生命周期回调，注册 API 统一返回结构化 `GodotError`（`InvalidInput`、`Duplicate`、`NotFound`、`Allocation`、`Internal`，实现 `Eq` 与 `ToString`）。
 - **Godot 数学与 Variant 核心（`src/variant.lin`）**：
   - `@ReprC` `Vector2`（8B）、`Vector3`（12B）、`Color`（16B）、`Transform2D`（24B）、带哈希的 `StringName` 以及地道 `Variant` 标签联合体。
 - **`std.gen` 绑定与 `.gdextension` 清单生成器（`src/codegen.lin`、`src/gen.lin`）**：

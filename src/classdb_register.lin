@@ -2,23 +2,33 @@
 
 import core.ffi
 
+fun WrapClassDbError(msg: String) -> GodotError {
+	if msg.Contains("interior NUL") { return GodotError.New(.InvalidInput, msg) }
+	if msg.Contains("failed to allocate") {
+		return GodotError.New(.Allocation, msg)
+	}
+	GodotError.New(.Internal, msg)
+}
+
 def GDExtensionClassDB {
 	/// Registers a class in Godot's real `ClassDB` through `classdb_register_extension_class2`.
-	pub fun RegisterClass(self, className: String, baseClass: String, isTool: Bool) -> Unit ! String {
+	pub fun RegisterClass(self, className: String, baseClass: String, isTool: Bool) -> Unit ! GodotError {
 		_ = isTool
-		if className.Trim().Len() == 0 { return .Err("class name must not be empty") }
+		if className.Trim().Len() == 0 {
+			return .Err(GodotError.New(.InvalidInput, "class name must not be empty"))
+		}
 		if baseClass.Trim().Len() == 0 {
-			return .Err("base class name must not be empty")
+			return .Err(GodotError.New(.InvalidInput, "base class name must not be empty"))
 		}
 		let classPtr = match self.NewRawStringName(className) {
 			.Ok(p) => p
-			.Err(e) => return .Err(e)
+			.Err(e) => return .Err(WrapClassDbError(e))
 		}
 		let parentPtr = match self.NewRawStringName(baseClass) {
 			.Ok(p) => p
 			.Err(e) => {
 				self.FreeRawStringName(classPtr)
-				return .Err(e)
+				return .Err(WrapClassDbError(e))
 			}
 		}
 		var creationInfo = GDExtensionClassCreationInfo2{ isVirtual: 0u8; isAbstract: 0u8; isExposed: 1u8 }
@@ -32,20 +42,22 @@ def GDExtensionClassDB {
 	}
 
 	/// Registers a method on `className` through `classdb_register_extension_class_method`.
-	pub fun RegisterMethod(self, className: String, method: RegisteredMethod) -> Unit ! String {
-		if className.Trim().Len() == 0 { return .Err("class name must not be empty") }
+	pub fun RegisterMethod(self, className: String, method: RegisteredMethod) -> Unit ! GodotError {
+		if className.Trim().Len() == 0 {
+			return .Err(GodotError.New(.InvalidInput, "class name must not be empty"))
+		}
 		if method.name.Trim().Len() == 0 {
-			return .Err("method name must not be empty")
+			return .Err(GodotError.New(.InvalidInput, "method name must not be empty"))
 		}
 		let classPtr = match self.NewRawStringName(className) {
 			.Ok(p) => p
-			.Err(e) => return .Err(e)
+			.Err(e) => return .Err(WrapClassDbError(e))
 		}
 		let methodNamePtr = match self.NewRawStringName(method.name) {
 			.Ok(p) => p
 			.Err(e) => {
 				self.FreeRawStringName(classPtr)
-				return .Err(e)
+				return .Err(WrapClassDbError(e))
 			}
 		}
 		let hasRet = method.returnType != .Nil
@@ -54,7 +66,7 @@ def GDExtensionClassDB {
 			.Err(e) => {
 				self.FreeRawStringName(classPtr)
 				self.FreeRawStringName(methodNamePtr)
-				return .Err(e)
+				return .Err(WrapClassDbError(e))
 			}
 		}
 		let allocs: List[PropertyInfoAlloc] = [retAlloc]
@@ -70,7 +82,7 @@ def GDExtensionClassDB {
 					}
 					self.FreeRawStringName(classPtr)
 					self.FreeRawStringName(methodNamePtr)
-					return .Err(e)
+					return .Err(WrapClassDbError(e))
 				}
 			}
 			allocs.Push(alloc)
@@ -126,20 +138,22 @@ def GDExtensionClassDB {
 	}
 
 	/// Registers a property on `className` through `classdb_register_extension_class_property`.
-	pub fun RegisterProperty(self, className: String, prop: RegisteredProperty) -> Unit ! String {
-		if className.Trim().Len() == 0 { return .Err("class name must not be empty") }
+	pub fun RegisterProperty(self, className: String, prop: RegisteredProperty) -> Unit ! GodotError {
+		if className.Trim().Len() == 0 {
+			return .Err(GodotError.New(.InvalidInput, "class name must not be empty"))
+		}
 		if prop.name.Trim().Len() == 0 {
-			return .Err("property name must not be empty")
+			return .Err(GodotError.New(.InvalidInput, "property name must not be empty"))
 		}
 		let classPtr = match self.NewRawStringName(className) {
 			.Ok(p) => p
-			.Err(e) => return .Err(e)
+			.Err(e) => return .Err(WrapClassDbError(e))
 		}
 		let alloc = match self.MakePropertyInfo(prop.name, prop.typ, prop.hint, prop.hintString, prop.usage) {
 			.Ok(a) => a
 			.Err(e) => {
 				self.FreeRawStringName(classPtr)
-				return .Err(e)
+				return .Err(WrapClassDbError(e))
 			}
 		}
 		let setterPtr = match self.NewRawStringName(prop.setter) {
@@ -147,7 +161,7 @@ def GDExtensionClassDB {
 			.Err(e) => {
 				self.FreePropertyInfoAlloc(alloc)
 				self.FreeRawStringName(classPtr)
-				return .Err(e)
+				return .Err(WrapClassDbError(e))
 			}
 		}
 		let getterPtr = match self.NewRawStringName(prop.getter) {
@@ -156,7 +170,7 @@ def GDExtensionClassDB {
 				self.FreeRawStringName(setterPtr)
 				self.FreePropertyInfoAlloc(alloc)
 				self.FreeRawStringName(classPtr)
-				return .Err(e)
+				return .Err(WrapClassDbError(e))
 			}
 		}
 		// SAFETY: library, classPtr, alloc.info, setterPtr, and getterPtr remain valid for the duration of the call.
@@ -171,21 +185,25 @@ def GDExtensionClassDB {
 	}
 
 	/// Registers a signal on `className` through `classdb_register_extension_class_signal`.
-	pub fun RegisterSignal(self, className: String, sig: RegisteredSignal) -> Unit ! String {
-		if className.Trim().Len() == 0 { return .Err("class name must not be empty") }
-		if sig.name.Trim().Len() == 0 { return .Err("signal name must not be empty") }
+	pub fun RegisterSignal(self, className: String, sig: RegisteredSignal) -> Unit ! GodotError {
+		if className.Trim().Len() == 0 {
+			return .Err(GodotError.New(.InvalidInput, "class name must not be empty"))
+		}
+		if sig.name.Trim().Len() == 0 {
+			return .Err(GodotError.New(.InvalidInput, "signal name must not be empty"))
+		}
 		if sig.paramNames.Len() != sig.paramTypes.Len() {
-			return .Err("signal parameter names and types length mismatch on \"" + sig.name + "\"")
+			return .Err(GodotError.New(.InvalidInput, "signal parameter names and types length mismatch on \"" + sig.name + "\""))
 		}
 		let classPtr = match self.NewRawStringName(className) {
 			.Ok(p) => p
-			.Err(e) => return .Err(e)
+			.Err(e) => return .Err(WrapClassDbError(e))
 		}
 		let signalPtr = match self.NewRawStringName(sig.name) {
 			.Ok(p) => p
 			.Err(e) => {
 				self.FreeRawStringName(classPtr)
-				return .Err(e)
+				return .Err(WrapClassDbError(e))
 			}
 		}
 		let allocs: List[PropertyInfoAlloc] = []
@@ -202,7 +220,7 @@ def GDExtensionClassDB {
 					}
 					self.FreeRawStringName(classPtr)
 					self.FreeRawStringName(signalPtr)
-					return .Err(e)
+					return .Err(WrapClassDbError(e))
 				}
 			}
 			allocs.Push(alloc)
@@ -234,11 +252,13 @@ def GDExtensionClassDB {
 	}
 
 	/// Unregisters `className` from Godot's real `ClassDB` through `classdb_unregister_extension_class`.
-	pub fun UnregisterClass(self, className: String) -> Unit ! String {
-		if className.Trim().Len() == 0 { return .Err("class name must not be empty") }
+	pub fun UnregisterClass(self, className: String) -> Unit ! GodotError {
+		if className.Trim().Len() == 0 {
+			return .Err(GodotError.New(.InvalidInput, "class name must not be empty"))
+		}
 		let classPtr = match self.NewRawStringName(className) {
 			.Ok(p) => p
-			.Err(e) => return .Err(e)
+			.Err(e) => return .Err(WrapClassDbError(e))
 		}
 		// SAFETY: library and classPtr remain valid for the duration of the call.
 		unsafe {
@@ -248,7 +268,7 @@ def GDExtensionClassDB {
 		.Ok(.())
 	}
 
-	fun RegisterRegisteredClass(self, cls: RegisteredClass) -> Unit ! String {
+	fun RegisterRegisteredClass(self, cls: RegisteredClass) -> Unit ! GodotError {
 		match self.RegisterClass(cls.name, cls.baseClass, cls.isTool) {
 			.Ok(_) => {}
 			.Err(e) => return .Err(e)
@@ -276,7 +296,7 @@ def GDExtensionClassDB {
 
 	/// Registers every class/member from an `ExtensionRegistry` with Godot's real `ClassDB`.
 	/// Parent extension classes are registered before their subclasses.
-	pub fun RegisterRegistry(self, reg: ExtensionRegistry) -> Unit ! String {
+	pub fun RegisterRegistry(self, reg: ExtensionRegistry) -> Unit ! GodotError {
 		var pending: List[RegisteredClass] = []
 		for cls in reg.classes {
 			pending.Push(cls)
@@ -318,7 +338,7 @@ def GDExtensionClassDB {
 	}
 
 	/// Unregisters every class from an `ExtensionRegistry`; subclasses are removed before their parents.
-	pub fun UnregisterRegistry(self, reg: ExtensionRegistry) -> Unit ! String {
+	pub fun UnregisterRegistry(self, reg: ExtensionRegistry) -> Unit ! GodotError {
 		var remaining: List[RegisteredClass] = []
 		for cls in reg.classes {
 			remaining.Push(cls)

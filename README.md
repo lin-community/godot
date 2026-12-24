@@ -10,8 +10,8 @@ Reusable **Godot 4 (4.2 / 4.3 / 4.4) GDExtension SDK** and **`std.gen` binding &
   - Exact `@ReprC` C ABI structs matching `gdextension_interface.h`: `GDExtensionInitialization`, `GDExtensionCallError`, `GDExtensionPropertyInfo`, `GDExtensionClassMethodInfo`, `GDExtensionClassCreationInfo2`.
   - Canonical `GDExtensionInitializationLevel`, `GDExtensionVariantType` (`Nil`..`PackedVector4Array`), method flags, property hints, and usage flags.
   - `GDExtensionInterface` proc lookup wrapper (`Proc` / `HasProc`) and `PopulateInitialization(...)` entry helper.
-  - `GDExtensionClassDB` resolves `core.ffi.CFunc` wrappers for `string_name_new_with_utf8_chars`, `string_new_with_utf8_chars`, `classdb_register_extension_class2`, `classdb_register_extension_class_method`, `classdb_register_extension_class_property`, `classdb_register_extension_class_signal`, and `classdb_unregister_extension_class` through `GDExtensionInterface.Proc`, with nil/missing-proc validation during construction and argument validation on registration calls.
-  - Headless-testable `ExtensionRegistry` managing classes, methods, properties, signals, and forward/reverse lifecycle callbacks by initialization stage.
+  - `GDExtensionClassDB` resolves `core.ffi.CFunc` wrappers for `string_name_new_with_utf8_chars`, `string_new_with_utf8_chars`, `classdb_register_extension_class2`, `classdb_register_extension_class_method`, `classdb_register_extension_class_property`, `classdb_register_extension_class_signal`, and `classdb_unregister_extension_class` through `GDExtensionInterface.Proc`, with nil/missing-proc validation during construction and argument validation returning structured `GodotError` (`GodotErrorKind`) on registration calls.
+  - Headless-testable `ExtensionRegistry` managing classes, methods, properties, signals, and forward/reverse lifecycle callbacks by initialization stage, returning structured `GodotError` (`InvalidInput`, `Duplicate`, `NotFound`, `Allocation`, `Internal`, implementing `Eq` and `ToString`).
 - **Godot Math & Variant Core (`src/variant.lin`)**:
   - `@ReprC` `Vector2` (8B), `Vector3` (12B), `Color` (16B), `Transform2D` (24B), hashed `StringName`, and idiomatic `Variant` tagged union.
 - **`std.gen` Binding & `.gdextension` Manifest Generator (`src/codegen.lin`, `src/gen.lin`)**:
@@ -24,7 +24,7 @@ Reusable **Godot 4 (4.2 / 4.3 / 4.4) GDExtension SDK** and **`std.gen` binding &
 
 ```toml
 [dependencies]
-godot = { git = "https://github.com/lin-community/godot", version = "^0.1.0" }
+godot = { git = "https://github.com/lin-community/godot", version = "^0.2.0" }
 
 [[generators]]
 name = "godot_gdext"
