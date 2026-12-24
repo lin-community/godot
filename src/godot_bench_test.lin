@@ -1,0 +1,65 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+
+const BENCH_NODE_SRC: String = """
+	@godot.GodotClass(base: "Node2D", tool: true)
+	@godot.GodotSignal(name: "health_changed", params: "new_health:I64, delta:F64")
+	pub struct BenchPlayer {
+		@godot.GodotExport(hint: "range", hintString: "0,1000,1")
+		pub speed: F64 = 250.0
+
+		@godot.GodotExport
+		pub displayName: String = "Hero"
+	}
+
+	def BenchPlayer {
+		@godot.GodotMethod
+		pub fun TakeDamage(var self, amount: I64) -> I64 {
+			amount
+		}
+
+		@godot.GodotMethod
+		pub fun MoveBy(var self, delta: Vector2) -> Vector2 {
+			delta
+		}
+	}
+	"""
+
+@Bench
+fun BenchTransform2DXformAndColorHex(b: ^testing.Bench) {
+	let xf = Transform2D.FromRotationOrigin(0.75, Vector2.New(10.0 as F32, -4.0 as F32))
+	let pt = Vector2.New(3.0 as F32, 5.0 as F32)
+	let c = Color.Rgba(0.25 as F32, 0.5 as F32, 0.75 as F32, 1.0 as F32)
+	b.Iter(() => {
+		let out = xf.Xform(pt)
+		let hex = c.ToHex()
+		b.Keep(out.LengthSquared() as I64 + hex.Len())
+	})
+}
+
+@Bench
+fun BenchStringNameAndVariantLookup(b: ^testing.Bench) {
+	b.Iter(() => {
+		let sn = StringName.New("take_damage")
+		let vt = VariantTypeFromLinTable("Vector3")
+		let n = match vt {
+			.Some(t) => t.ToCode() as I64
+			.None => -1
+		}
+		b.Keep(sn.hash as I64 + n)
+	})
+}
+
+@Bench
+fun BenchGenerateBindingsFromSource(b: ^testing.Bench) {
+	let opts = GeneratorOptions{
+		entrySymbol: "bench_gdext_init"
+		libName: "bench_game"
+		registrationBackend: .Headless
+	}
+	b.Iter(() => {
+		let bundle = GenerateFromSource("src/bench_player.lin", BENCH_NODE_SRC, opts)
+		b.Keep(bundle.bindingsLin.Len() + bundle.manifest.Len())
+	})
+}

@@ -1,0 +1,74 @@
+//! Example: Headless Godot 4 GDExtension node registration, math/Variant helpers, and binding generation.
+//!
+//! Zero Godot engine required. Check from the package root:
+//!   lin check --deny-warnings examples/gdext_node.lin
+
+import src as godot
+
+pub fun Main() -> I64 {
+	// 1. Work with @ReprC Godot math types and the tagged Variant union.
+	let pos = godot.Vector2.New(12.0 as F32, 34.0 as F32)
+	let xform = godot.Transform2D.FromScaleOrigin(godot.Vector2.New(2.0 as F32, 2.0 as F32), pos)
+	let moved = xform.Xform(godot.Vector2.Right())
+	let tint = godot.Color.Rgb(0.25 as F32, 0.75 as F32, 1.0 as F32)
+	let tag = godot.StringName.New("player_spawn")
+	let payload = godot.Variant.Vector2(moved)
+
+	Println("Moved: " + moved.ToString() + " tint=" + tint.ToHex() + " tag=" + tag.ToString() + " variant=" + payload.ToString())
+
+	// 2. Drive the headless ExtensionRegistry lifecycle (no Godot host needed).
+	var reg = godot.ExtensionRegistry.New("demo_gdext_init")
+	if let .Err(e) = reg.RegisterClassWithOptions("PlayerNode", "Node2D", false) {
+		Println("error: " + e)
+		return 1
+	}
+	if let .Err(e) = reg.RegisterProperty("PlayerNode", godot.RegisteredProperty.New("speed", .Float, "get_speed", "set_speed").WithHint(godot.GDEXTENSION_PROPERTY_HINT_RANGE, "0,1000,1")) {
+		Println("error: " + e)
+		return 1
+	}
+	if let .Err(e) = reg.RegisterMethod("PlayerNode", godot.RegisteredMethod.New("take_damage", [.Int], .Int)) {
+		Println("error: " + e)
+		return 1
+	}
+	if let .Err(e) = reg.RegisterSignal("PlayerNode", godot.RegisteredSignal.New("health_changed", ["new_health"], [.Int])) {
+		Println("error: " + e)
+		return 1
+	}
+	reg.InitializeAll()
+	reg.DeinitializeAll()
+
+	// 3. Extract schema and generate headless bindings + .gdextension manifest from Lin source.
+	let nodeSrc = """
+		@godot.GodotClass(base: "Node2D")
+		@godot.GodotSignal(name: "health_changed", params: "new_health:I64")
+		pub struct PlayerNode {
+			@godot.GodotExport(hint: "range", hintString: "0,1000,1")
+			pub speed: F64 = 250.0
+		}
+
+		def PlayerNode {
+			@godot.GodotMethod
+			pub fun TakeDamage(var self, amount: I64) -> I64 {
+				amount
+			}
+		}
+		"""
+
+	let opts = godot.GeneratorOptions{
+		entrySymbol: "demo_gdext_init"
+		libName: "demo_game"
+		registrationBackend: .Headless
+	}
+	let bundle = godot.GenerateFromSource("src/player_node.lin", nodeSrc, opts)
+	if bundle.schema.HasErrors() {
+		for d in bundle.schema.diagnostics {
+			Println("error: " + d.file + ":" + d.line.ToString() + ": " + d.message)
+		}
+		return 1
+	}
+
+	Println("Classes registered: " + reg.ClassCount().ToString() + ", methods=" + reg.TotalMethods().ToString() + ", props=" + reg.TotalProperties().ToString() + ", signals=" + reg.TotalSignals().ToString())
+	Println("Generated " + bundle.bindingsFileName + " (" + bundle.bindingsLin.Len().ToString() + " bytes)")
+	Println("Generated " + bundle.manifestFileName + " (" + bundle.manifest.Len().ToString() + " bytes)")
+	0
+}

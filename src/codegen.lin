@@ -233,11 +233,17 @@ pub fun GenerateLinBindings(schema: GodotSchema, opts: GeneratorOptions) -> Stri
 	}
 	sb.Append("import ")
 	sb.Append(alias)
-	sb.Append("\nimport core.ffi\n\nunsafe var gGodotRegistry: ?^")
+	sb.Append("""
+
+		import core.ffi
+
+		// SAFETY: written once during GdExtensionInit before Godot invokes init/deinit callbacks.
+		unsafe var gGodotRegistry: ?^
+		""")
 	sb.Append(alias)
 	sb.Append(".ExtensionRegistry = .None\n")
 	if useClassDb {
-		sb.Append("unsafe var gGodotClassDb: ?")
+		sb.Append("// SAFETY: written once during GdExtensionInit before Godot invokes init/deinit callbacks.\nunsafe var gGodotClassDb: ?")
 		sb.Append(alias)
 		sb.Append(".GDExtensionClassDB = .None\n")
 	}
@@ -296,19 +302,19 @@ pub fun GenerateLinBindings(schema: GodotSchema, opts: GeneratorOptions) -> Stri
 	if useClassDb {
 		sb.Append("fun GodotExtInitialize(_userdata: ?*ffi.CVoid, level: I32) {\n\tif let .Some(lvl) = ")
 		sb.Append(alias)
-		sb.Append(".GDExtensionInitializationLevel.FromCode(level) {\n\t\tif let .Some(reg) = unsafe gGodotRegistry {\n\t\t\tif lvl == .Scene {\n\t\t\t\tif let .Some(classDb) = unsafe gGodotClassDb {\n\t\t\t\t\t_ = classDb.RegisterRegistry(*reg)\n\t\t\t\t}\n\t\t\t}\n\t\t\treg.InitializeLevel(lvl)\n\t\t}\n\t}\n}\n\n")
+		sb.Append(".GDExtensionInitializationLevel.FromCode(level) {\n\t\t// SAFETY: gGodotRegistry is initialized in GdExtensionInit before Godot calls initialize.\n\t\tif let .Some(reg) = unsafe gGodotRegistry {\n\t\t\tif lvl == .Scene {\n\t\t\t\t// SAFETY: gGodotClassDb is initialized in GdExtensionInit alongside gGodotRegistry.\n\t\t\t\tif let .Some(classDb) = unsafe gGodotClassDb {\n\t\t\t\t\t_ = classDb.RegisterRegistry(*reg)\n\t\t\t\t}\n\t\t\t}\n\t\t\treg.InitializeLevel(lvl)\n\t\t}\n\t}\n}\n\n")
 
 		sb.Append("fun GodotExtDeinitialize(_userdata: ?*ffi.CVoid, level: I32) {\n\tif let .Some(lvl) = ")
 		sb.Append(alias)
-		sb.Append(".GDExtensionInitializationLevel.FromCode(level) {\n\t\tif let .Some(reg) = unsafe gGodotRegistry {\n\t\t\treg.DeinitializeLevel(lvl)\n\t\t\tif lvl == .Scene {\n\t\t\t\tif let .Some(classDb) = unsafe gGodotClassDb {\n\t\t\t\t\t_ = classDb.UnregisterRegistry(*reg)\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n\n")
+		sb.Append(".GDExtensionInitializationLevel.FromCode(level) {\n\t\t// SAFETY: gGodotRegistry is initialized in GdExtensionInit before Godot calls deinitialize.\n\t\tif let .Some(reg) = unsafe gGodotRegistry {\n\t\t\treg.DeinitializeLevel(lvl)\n\t\t\tif lvl == .Scene {\n\t\t\t\t// SAFETY: gGodotClassDb is initialized in GdExtensionInit alongside gGodotRegistry.\n\t\t\t\tif let .Some(classDb) = unsafe gGodotClassDb {\n\t\t\t\t\t_ = classDb.UnregisterRegistry(*reg)\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n\n")
 	} else {
 		sb.Append("fun GodotExtInitialize(_userdata: ?*ffi.CVoid, level: I32) {\n\tif let .Some(lvl) = ")
 		sb.Append(alias)
-		sb.Append(".GDExtensionInitializationLevel.FromCode(level) {\n\t\tif let .Some(reg) = unsafe gGodotRegistry {\n\t\t\treg.InitializeLevel(lvl)\n\t\t}\n\t}\n}\n\n")
+		sb.Append(".GDExtensionInitializationLevel.FromCode(level) {\n\t\t// SAFETY: gGodotRegistry is initialized in GdExtensionInit before Godot calls initialize.\n\t\tif let .Some(reg) = unsafe gGodotRegistry {\n\t\t\treg.InitializeLevel(lvl)\n\t\t}\n\t}\n}\n\n")
 
 		sb.Append("fun GodotExtDeinitialize(_userdata: ?*ffi.CVoid, level: I32) {\n\tif let .Some(lvl) = ")
 		sb.Append(alias)
-		sb.Append(".GDExtensionInitializationLevel.FromCode(level) {\n\t\tif let .Some(reg) = unsafe gGodotRegistry {\n\t\t\treg.DeinitializeLevel(lvl)\n\t\t}\n\t}\n}\n\n")
+		sb.Append(".GDExtensionInitializationLevel.FromCode(level) {\n\t\t// SAFETY: gGodotRegistry is initialized in GdExtensionInit before Godot calls deinitialize.\n\t\tif let .Some(reg) = unsafe gGodotRegistry {\n\t\t\treg.DeinitializeLevel(lvl)\n\t\t}\n\t}\n}\n\n")
 	}
 
 	// @Export GDExtension entry symbol
@@ -324,9 +330,9 @@ pub fun GenerateLinBindings(schema: GodotSchema, opts: GeneratorOptions) -> Stri
 		sb.Append("\tlet classDb = match ")
 		sb.Append(alias)
 		sb.Append(".GDExtensionClassDB.New(iface) {\n\t\t.Ok(db) => db\n\t\t.Err(_) => return 0u8\n\t}\n")
-		sb.Append("\tlet reg = box BuildGodotRegistry()\n\tunsafe {\n\t\tgGodotRegistry = .Some(reg)\n\t\tgGodotClassDb = .Some(classDb)\n\t}\n")
+		sb.Append("\tlet reg = box BuildGodotRegistry()\n\t// SAFETY: Godot calls the entry point once on the main thread before lifecycle callbacks.\n\tunsafe {\n\t\tgGodotRegistry = .Some(reg)\n\t\tgGodotClassDb = .Some(classDb)\n\t}\n")
 	} else {
-		sb.Append("\t_ = getProcAddress\n\t_ = library\n\tlet reg = box BuildGodotRegistry()\n\tunsafe {\n\t\tgGodotRegistry = .Some(reg)\n\t}\n")
+		sb.Append("\t_ = getProcAddress\n\t_ = library\n\tlet reg = box BuildGodotRegistry()\n\t// SAFETY: Godot calls the entry point once on the main thread before lifecycle callbacks.\n\tunsafe {\n\t\tgGodotRegistry = .Some(reg)\n\t}\n")
 	}
 	sb.Append(alias)
 	sb.Append(".PopulateInitialization(init, ")

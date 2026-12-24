@@ -82,32 +82,6 @@ Real Godot 4 ClassDB registration wrappers resolving GDExtension interface procs
 - `pub fun GDExtensionInterface.Proc(self, name: String) -> Option[*ffi.CVoid]` — Resolves a Godot GDExtension C interface function pointer by name.
 - `pub fun GDExtensionInterface.HasProc(self, name: String) -> Bool` — Returns `true` if the Godot host exposes the requested GDExtension interface symbol.
 - `pub fun PopulateInitialization(init: *GDExtensionInitialization, minLevel: GDExtensionInitializationLevel, initialize: Option[ffi.CFunc[Func(Option[*ffi.CVoid],I32)->Unit]], deinitialize: Option[ffi.CFunc[Func(Option[*ffi.CVoid],I32)->Unit]]) -> U8` — Populates a `GDExtensionInitialization` out-struct inside an `@Export` GDExtension entry symbol.
-- `pub struct RegisteredMethod { pub name: String pub paramTypes: List[GDExtensionVariantType] pub returnType: GDExtensionVariantType pub flags: U32 }` — Metadata for a registered GDExtension class method.
-- `pub fun RegisteredMethod.New(name: String, paramTypes: List[GDExtensionVariantType], returnType: GDExtensionVariantType) -> RegisteredMethod`
-- `pub struct RegisteredProperty { pub name: String pub typ: GDExtensionVariantType pub getter: String pub setter: String pub hint: U32 pub hintString: String pub usage: U32 }` — Metadata for a registered GDExtension exported property.
-- `pub fun RegisteredProperty.New(name: String, typ: GDExtensionVariantType, getter: String, setter: String) -> RegisteredProperty`
-- `pub fun RegisteredProperty.WithHint(self, hint: U32, hintString: String) -> RegisteredProperty`
-- `pub struct RegisteredSignal { pub name: String pub paramNames: List[String] pub paramTypes: List[GDExtensionVariantType] }` — Metadata for a registered GDExtension signal.
-- `pub fun RegisteredSignal.New(name: String, paramNames: List[String], paramTypes: List[GDExtensionVariantType]) -> RegisteredSignal`
-- `pub struct RegisteredClass { pub name: String pub baseClass: String pub isTool: Bool pub methods: List[RegisteredMethod] pub properties: List[RegisteredProperty] pub signals: List[RegisteredSignal] }` — Metadata for a registered GDExtension class and all of its bound members.
-- `pub struct LifecycleHook { pub level: GDExtensionInitializationLevel pub name: String pub onInit: Option[Func()->Unit] pub onDeinit: Option[Func()->Unit] }` — Lifecycle callback entry executed during `InitializeLevel` / `DeinitializeLevel`.
-- `pub struct ExtensionRegistry { pub entrySymbol: String pub classes: List[RegisteredClass] pub hooks: List[LifecycleHook] pub initializedLevels: List[GDExtensionInitializationLevel] pub lifecycleLog: List[String] }` — Headless-testable runtime registry for Godot 4 GDExtension classes, methods, properties, signals, and lifecycle stages.
-- `pub fun ExtensionRegistry.New(entrySymbol: String) -> ExtensionRegistry` — Creates a new empty `ExtensionRegistry` bound to `entrySymbol`.
-- `pub fun ExtensionRegistry.RegisterClass(var self, name: String, baseClass: String) -> Result[Unit,String]` — Registers a GDExtension class inheriting from `baseClass`.
-- `pub fun ExtensionRegistry.RegisterClassWithOptions(var self, name: String, baseClass: String, isTool: Bool) -> Result[Unit,String]` — Registers a GDExtension class with explicit `isTool` flag.
-- `pub fun ExtensionRegistry.RegisterMethod(var self, className: String, method: RegisteredMethod) -> Result[Unit,String]` — Registers a method on an already-registered class `className`.
-- `pub fun ExtensionRegistry.RegisterProperty(var self, className: String, prop: RegisteredProperty) -> Result[Unit,String]` — Registers a property on an already-registered class `className`.
-- `pub fun ExtensionRegistry.RegisterSignal(var self, className: String, sig: RegisteredSignal) -> Result[Unit,String]` — Registers a signal on an already-registered class `className`.
-- `pub fun ExtensionRegistry.OnLevel(var self, level: GDExtensionInitializationLevel, name: String, onInit: Option[Func()->Unit], onDeinit: Option[Func()->Unit])` — Registers `onInit` and `onDeinit` lifecycle hooks for `level`.
-- `pub fun ExtensionRegistry.InitializeLevel(var self, level: GDExtensionInitializationLevel)` — Runs all `onInit` hooks registered for `level` in registration order.
-- `pub fun ExtensionRegistry.DeinitializeLevel(var self, level: GDExtensionInitializationLevel)` — Runs all `onDeinit` hooks registered for `level` in reverse registration order.
-- `pub fun ExtensionRegistry.InitializeAll(var self)` — Runs initialization through all 4 Godot stages (`Core -> Servers -> Scene -> Editor`).
-- `pub fun ExtensionRegistry.DeinitializeAll(var self)` — Runs teardown in reverse Godot stage order (`Editor -> Scene -> Servers -> Core`).
-- `pub fun ExtensionRegistry.FindClass(self, name: String) -> Option[RegisteredClass]` — Finds a registered class by name.
-- `pub fun ExtensionRegistry.ClassCount(self) -> I64`
-- `pub fun ExtensionRegistry.TotalMethods(self) -> I64`
-- `pub fun ExtensionRegistry.TotalProperties(self) -> I64`
-- `pub fun ExtensionRegistry.TotalSignals(self) -> I64`
 - `pub struct GeneratedGodotBundle { pub bindingsFileName: String pub manifestFileName: String pub bindingsLin: String pub manifest: String pub schema: GodotSchema }` — Generated Godot 4 GDExtension bundle containing Lin registration boilerplate, `.gdextension` manifest, and schema.
 - `pub fun GenerateFromSchema(schema: GodotSchema, opts: GeneratorOptions) -> GeneratedGodotBundle` — Generates Lin GDExtension bindings and `.gdextension` manifest from a parsed `GodotSchema`.
 - `pub fun Generate(snap: gen.Snapshot, opts: GeneratorOptions) -> GeneratedGodotBundle` — Extracts a `GodotSchema` from a `std.gen.Snapshot` and generates bindings + `.gdextension` manifest.
@@ -118,29 +92,6 @@ Real Godot 4 ClassDB registration wrappers resolving GDExtension interface procs
 - `pub fun RunCliWithOptions(defaultOpts: GeneratorOptions) -> I64` — Entrypoint helper for `lin.toml` `[[generators]]` (`phase = "sem"`) with custom default `GeneratorOptions`.
 - `pub fun RunCli() -> I64` — Standard `pub fun Main() -> I64 { godot.RunCli() }` entrypoint for `lin.toml` `[[generators]]`.
 - `pub fun RunGenerator() -> I64` — Alias for `RunCli()` matching `lin-community` `std.gen` generator conventions.
-- `pub struct GodotClass { pub base: String pub tool: Bool pub icon: String }` — Marks a Lin struct as a Godot 4 GDExtension class inheriting from `base` (e.g. `"Node2D"`, `"Node3D"`, `"CharacterBody2D"`).
-- `pub struct GodotMethod { pub name: String pub owner: String }` — Marks a method or function to be bound on a `@GodotClass` in Godot's `ClassDB`.
-- `pub struct GodotExport { pub name: String pub hint: String pub hintString: String }` — Exposes a field on a `@GodotClass` struct as an inspector-editable Godot property.
-- `pub struct GodotSignal { pub name: String pub params: String pub owner: String }` — Declares a Godot signal emitted by a `@GodotClass` (attachable to the class struct, a field, or a helper function).
-- `pub struct GodotParamSpec { pub name: String pub linType: String pub variantType: GDExtensionVariantType }` — Typed parameter descriptor for a bound Godot method or signal.
-- `pub struct GodotMethodSpec { pub className: String pub linFuncName: String pub godotName: String pub isMethod: Bool pub params: List[GodotParamSpec] pub retLinType: String pub retVariantType: GDExtensionVariantType pub file: String pub line: I64 }` — Bound method specification extracted from `@GodotMethod`.
-- `pub struct GodotExportSpec { pub name: String pub godotName: String pub linType: String pub variantType: GDExtensionVariantType pub hint: String pub hintString: String pub line: I64 }` — Bound exported property specification extracted from `@GodotExport`.
-- `pub struct GodotSignalSpec { pub className: String pub name: String pub params: List[GodotParamSpec] pub file: String pub line: I64 }` — Bound signal specification extracted from `@GodotSignal`.
-- `pub struct GodotClassSpec { pub name: String pub baseClass: String pub isTool: Bool pub icon: String pub file: String pub line: I64 pub exports: List[GodotExportSpec] pub methods: List[GodotMethodSpec] pub signals: List[GodotSignalSpec] }` — Complete extracted specification of a single `@GodotClass`.
-- `pub struct GodotSchema { pub classes: List[GodotClassSpec] pub diagnostics: List[gen.GenDiagnostic] }` — Extracted and validated schema ready for Lin GDExtension binding and `.gdextension` manifest generation.
-- `pub fun GodotSchema.New() -> GodotSchema`
-- `pub fun GodotSchema.HasErrors(self) -> Bool`
-- `pub fun GodotSchema.FindClass(self, name: String) -> Option[GodotClassSpec]`
-- `pub enum GodotRegistrationBackend { ClassDB Headless }` — Selects how generated `InitializeLevel` / `DeinitializeLevel` callbacks register Godot bindings.
-- `pub struct GeneratorOptions { pub entrySymbol: String pub compatibilityMinimum: String pub reloadable: Bool pub libName: String pub binDir: String pub bindingsOutFile: String pub manifestOutFile: String pub godotImportAlias: String pub minInitLevel: GDExtensionInitializationLevel pub emitBanner: Bool pub registrationBackend: GodotRegistrationBackend }` — Configuration controlling Lin GDExtension binding and `.gdextension` manifest generation.
-- `pub fun GeneratorOptions.Default() -> GeneratorOptions`
-- `pub fun GeneratorOptions.EffectiveBindingsFileName(self) -> String`
-- `pub fun GeneratorOptions.EffectiveManifestFileName(self) -> String`
-- `pub fun ToSnakeCase(raw: String) -> String` — Converts `PascalCase` or `camelCase` identifiers to Godot `snake_case` (e.g. `TakeDamage` -> `take_damage`).
-- `pub fun LinTypeToVariantType(linType: String) -> Option[GDExtensionVariantType]` — Maps a Lin type expression into the corresponding `GDExtensionVariantType`, or `.None` if unsupported.
-- `pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema` — Extracts and validates a `GodotSchema` from a `std.gen.Snapshot`.
-- `pub fun ExtractSchemaFromJson(snapshotJson: String, opts: GeneratorOptions) -> Result[GodotSchema,String]` — Parses a `std.gen` semantic snapshot JSON string and extracts a validated `GodotSchema`.
-- `pub fun ExtractSchemaFromSource(fileName: String, src: String, opts: GeneratorOptions) -> GodotSchema` — Parses `@GodotClass`, `@GodotExport`, `@GodotMethod`, and `@GodotSignal` annotations directly from Lin source text.
 - `pub struct Vector2 { pub x: F32 pub y: F32 }` — 2D single-precision floating-point vector matching Godot 4 `Vector2` (8 bytes).
 - `pub fun Vector2.New(x: F32, y: F32) -> Vector2`
 - `pub fun Vector2.Zero() -> Vector2`
@@ -203,6 +154,55 @@ Real Godot 4 ClassDB registration wrappers resolving GDExtension interface procs
 - `pub fun StringName.IsEmpty(self) -> Bool`
 - `pub fun StringName.Equals(self, other: StringName) -> Bool`
 - `pub fun StringName.ToString(self) -> String`
+- `pub struct RegisteredMethod { pub name: String pub paramTypes: List[GDExtensionVariantType] pub returnType: GDExtensionVariantType pub flags: U32 }` — Metadata for a registered GDExtension class method.
+- `pub fun RegisteredMethod.New(name: String, paramTypes: List[GDExtensionVariantType], returnType: GDExtensionVariantType) -> RegisteredMethod`
+- `pub struct RegisteredProperty { pub name: String pub typ: GDExtensionVariantType pub getter: String pub setter: String pub hint: U32 pub hintString: String pub usage: U32 }` — Metadata for a registered GDExtension exported property.
+- `pub fun RegisteredProperty.New(name: String, typ: GDExtensionVariantType, getter: String, setter: String) -> RegisteredProperty`
+- `pub fun RegisteredProperty.WithHint(self, hint: U32, hintString: String) -> RegisteredProperty`
+- `pub struct RegisteredSignal { pub name: String pub paramNames: List[String] pub paramTypes: List[GDExtensionVariantType] }` — Metadata for a registered GDExtension signal.
+- `pub fun RegisteredSignal.New(name: String, paramNames: List[String], paramTypes: List[GDExtensionVariantType]) -> RegisteredSignal`
+- `pub struct RegisteredClass { pub name: String pub baseClass: String pub isTool: Bool pub methods: List[RegisteredMethod] pub properties: List[RegisteredProperty] pub signals: List[RegisteredSignal] }` — Metadata for a registered GDExtension class and all of its bound members.
+- `pub struct LifecycleHook { pub level: GDExtensionInitializationLevel pub name: String pub onInit: Option[Func()->Unit] pub onDeinit: Option[Func()->Unit] }` — Lifecycle callback entry executed during `InitializeLevel` / `DeinitializeLevel`.
+- `pub struct ExtensionRegistry { pub entrySymbol: String pub classes: List[RegisteredClass] pub hooks: List[LifecycleHook] pub initializedLevels: List[GDExtensionInitializationLevel] pub lifecycleLog: List[String] }` — Headless-testable runtime registry for Godot 4 GDExtension classes, methods, properties, signals, and lifecycle stages.
+- `pub fun ExtensionRegistry.New(entrySymbol: String) -> ExtensionRegistry` — Creates a new empty `ExtensionRegistry` bound to `entrySymbol`.
+- `pub fun ExtensionRegistry.RegisterClass(var self, name: String, baseClass: String) -> Result[Unit,String]` — Registers a GDExtension class inheriting from `baseClass`.
+- `pub fun ExtensionRegistry.RegisterClassWithOptions(var self, name: String, baseClass: String, isTool: Bool) -> Result[Unit,String]` — Registers a GDExtension class with explicit `isTool` flag.
+- `pub fun ExtensionRegistry.RegisterMethod(var self, className: String, method: RegisteredMethod) -> Result[Unit,String]` — Registers a method on an already-registered class `className`.
+- `pub fun ExtensionRegistry.RegisterProperty(var self, className: String, prop: RegisteredProperty) -> Result[Unit,String]` — Registers a property on an already-registered class `className`.
+- `pub fun ExtensionRegistry.RegisterSignal(var self, className: String, sig: RegisteredSignal) -> Result[Unit,String]` — Registers a signal on an already-registered class `className`.
+- `pub fun ExtensionRegistry.OnLevel(var self, level: GDExtensionInitializationLevel, name: String, onInit: Option[Func()->Unit], onDeinit: Option[Func()->Unit])` — Registers `onInit` and `onDeinit` lifecycle hooks for `level`.
+- `pub fun ExtensionRegistry.InitializeLevel(var self, level: GDExtensionInitializationLevel)` — Runs all `onInit` hooks registered for `level` in registration order.
+- `pub fun ExtensionRegistry.DeinitializeLevel(var self, level: GDExtensionInitializationLevel)` — Runs all `onDeinit` hooks registered for `level` in reverse registration order.
+- `pub fun ExtensionRegistry.InitializeAll(var self)` — Runs initialization through all 4 Godot stages (`Core -> Servers -> Scene -> Editor`).
+- `pub fun ExtensionRegistry.DeinitializeAll(var self)` — Runs teardown in reverse Godot stage order (`Editor -> Scene -> Servers -> Core`).
+- `pub fun ExtensionRegistry.FindClass(self, name: String) -> Option[RegisteredClass]` — Finds a registered class by name.
+- `pub fun ExtensionRegistry.ClassCount(self) -> I64`
+- `pub fun ExtensionRegistry.TotalMethods(self) -> I64`
+- `pub fun ExtensionRegistry.TotalProperties(self) -> I64`
+- `pub fun ExtensionRegistry.TotalSignals(self) -> I64`
+- `pub struct GodotClass { pub base: String pub tool: Bool pub icon: String }` — Marks a Lin struct as a Godot 4 GDExtension class inheriting from `base` (e.g. `"Node2D"`, `"Node3D"`, `"CharacterBody2D"`).
+- `pub struct GodotMethod { pub name: String pub owner: String }` — Marks a method or function to be bound on a `@GodotClass` in Godot's `ClassDB`.
+- `pub struct GodotExport { pub name: String pub hint: String pub hintString: String }` — Exposes a field on a `@GodotClass` struct as an inspector-editable Godot property.
+- `pub struct GodotSignal { pub name: String pub params: String pub owner: String }` — Declares a Godot signal emitted by a `@GodotClass` (attachable to the class struct, a field, or a helper function).
+- `pub struct GodotParamSpec { pub name: String pub linType: String pub variantType: GDExtensionVariantType }` — Typed parameter descriptor for a bound Godot method or signal.
+- `pub struct GodotMethodSpec { pub className: String pub linFuncName: String pub godotName: String pub isMethod: Bool pub params: List[GodotParamSpec] pub retLinType: String pub retVariantType: GDExtensionVariantType pub file: String pub line: I64 }` — Bound method specification extracted from `@GodotMethod`.
+- `pub struct GodotExportSpec { pub name: String pub godotName: String pub linType: String pub variantType: GDExtensionVariantType pub hint: String pub hintString: String pub line: I64 }` — Bound exported property specification extracted from `@GodotExport`.
+- `pub struct GodotSignalSpec { pub className: String pub name: String pub params: List[GodotParamSpec] pub file: String pub line: I64 }` — Bound signal specification extracted from `@GodotSignal`.
+- `pub struct GodotClassSpec { pub name: String pub baseClass: String pub isTool: Bool pub icon: String pub file: String pub line: I64 pub exports: List[GodotExportSpec] pub methods: List[GodotMethodSpec] pub signals: List[GodotSignalSpec] }` — Complete extracted specification of a single `@GodotClass`.
+- `pub struct GodotSchema { pub classes: List[GodotClassSpec] pub diagnostics: List[gen.GenDiagnostic] }` — Extracted and validated schema ready for Lin GDExtension binding and `.gdextension` manifest generation.
+- `pub fun GodotSchema.New() -> GodotSchema`
+- `pub fun GodotSchema.HasErrors(self) -> Bool`
+- `pub fun GodotSchema.FindClass(self, name: String) -> Option[GodotClassSpec]`
+- `pub enum GodotRegistrationBackend { ClassDB Headless }` — Selects how generated `InitializeLevel` / `DeinitializeLevel` callbacks register Godot bindings.
+- `pub struct GeneratorOptions { pub entrySymbol: String pub compatibilityMinimum: String pub reloadable: Bool pub libName: String pub binDir: String pub bindingsOutFile: String pub manifestOutFile: String pub godotImportAlias: String pub minInitLevel: GDExtensionInitializationLevel pub emitBanner: Bool pub registrationBackend: GodotRegistrationBackend }` — Configuration controlling Lin GDExtension binding and `.gdextension` manifest generation.
+- `pub fun GeneratorOptions.Default() -> GeneratorOptions`
+- `pub fun GeneratorOptions.EffectiveBindingsFileName(self) -> String`
+- `pub fun GeneratorOptions.EffectiveManifestFileName(self) -> String`
+- `pub fun ToSnakeCase(raw: String) -> String` — Converts `PascalCase` or `camelCase` identifiers to Godot `snake_case` (e.g. `TakeDamage` -> `take_damage`).
+- `pub fun LinTypeToVariantType(linType: String) -> Option[GDExtensionVariantType]` — Maps a Lin type expression into the corresponding `GDExtensionVariantType`, or `.None` if unsupported.
+- `pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema` — Extracts and validates a `GodotSchema` from a `std.gen.Snapshot`.
+- `pub fun ExtractSchemaFromJson(snapshotJson: String, opts: GeneratorOptions) -> Result[GodotSchema,String]` — Parses a `std.gen` semantic snapshot JSON string and extracts a validated `GodotSchema`.
+- `pub fun ExtractSchemaFromSource(fileName: String, src: String, opts: GeneratorOptions) -> GodotSchema` — Parses `@GodotClass`, `@GodotExport`, `@GodotMethod`, and `@GodotSignal` annotations directly from Lin source text.
 - `pub struct VariantConversion { pub linType: String pub variantType: GDExtensionVariantType }` — Table entry mapping a Lin type name to its Godot `GDExtensionVariantType`.
 - `pub fun VariantConversion.New(linType: String, variantType: GDExtensionVariantType) -> VariantConversion` — Creates a new conversion table entry.
 - `pub fun VariantConversionTable() -> List[VariantConversion]` — Returns a copy of the canonical Lin -> Godot variant conversion table.

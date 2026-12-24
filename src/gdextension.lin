@@ -1,4 +1,4 @@
-//! Godot 4.2/4.3/4.4 GDExtension C ABI constants, `@ReprC` structs, interface helper, and headless-testable `ExtensionRegistry`.
+//! Godot 4.2/4.3/4.4 GDExtension C ABI constants, `@ReprC` structs, interface helper, and initialization helper.
 
 import core.ffi
 import std.alloc
@@ -362,13 +362,16 @@ def GDExtensionInterface {
 			.Some(f) => f
 			.None => return .None
 		}
+		// SAFETY: ToCString returns an owned NUL-terminated UTF-8 buffer or .None on interior NUL/OOM.
 		let cname = match unsafe sffi.ToCString(name) {
 			.Some(p) => p
 			.None => return .None
 		}
 		defer {
+			// SAFETY: cname was allocated by sffi.ToCString and is freed once before Proc returns.
 			unsafe alloc.Free(cname)
 		}
+		// SAFETY: getProcAddress is supplied by the Godot host following GDExtensionInterfaceGetProcAddress ABI, and cname stays valid during the call.
 		unsafe cb(cname)
 	}
 
@@ -382,6 +385,7 @@ def GDExtensionInterface {
 /// Populates a `GDExtensionInitialization` out-struct inside an `@Export` GDExtension entry symbol.
 /// Returns `1u8` (`GDExtensionBool` true) on success.
 pub fun PopulateInitialization(init: *GDExtensionInitialization, minLevel: GDExtensionInitializationLevel, initialize: ?ffi.CFunc[(?*ffi.CVoid, I32) -> Unit], deinitialize: ?ffi.CFunc[(?*ffi.CVoid, I32) -> Unit]) -> U8 {
+	// SAFETY: caller (Godot host) passes a valid, writable GDExtensionInitialization out-pointer matching the @ReprC layout.
 	unsafe {
 		init.minimumInitializationLevel = minLevel.ToCode()
 		init.userdata = .None
@@ -389,294 +393,4 @@ pub fun PopulateInitialization(init: *GDExtensionInitialization, minLevel: GDExt
 		init.deinitialize = deinitialize
 	}
 	1u8
-}
-
-// --- Headless-Testable ExtensionRegistry ---
-
-/// Metadata for a registered GDExtension class method.
-pub struct RegisteredMethod {
-	pub name: String
-	pub paramTypes: List[GDExtensionVariantType]
-	pub returnType: GDExtensionVariantType
-	pub flags: U32
-}
-
-def RegisteredMethod {
-	pub fun New(name: String, paramTypes: List[GDExtensionVariantType], returnType: GDExtensionVariantType) -> RegisteredMethod {
-		RegisteredMethod{
-			name: name
-			paramTypes: paramTypes
-			returnType: returnType
-			flags: GDEXTENSION_METHOD_FLAG_NORMAL
-		}
-	}
-}
-
-/// Metadata for a registered GDExtension exported property.
-pub struct RegisteredProperty {
-	pub name: String
-	pub typ: GDExtensionVariantType
-	pub getter: String
-	pub setter: String
-	pub hint: U32
-	pub hintString: String
-	pub usage: U32
-}
-
-def RegisteredProperty {
-	pub fun New(name: String, typ: GDExtensionVariantType, getter: String, setter: String) -> RegisteredProperty {
-		RegisteredProperty{
-			name: name
-			typ: typ
-			getter: getter
-			setter: setter
-			hint: GDEXTENSION_PROPERTY_HINT_NONE
-			hintString: ""
-			usage: GDEXTENSION_PROPERTY_USAGE_DEFAULT
-		}
-	}
-
-	pub fun WithHint(self, hint: U32, hintString: String) -> RegisteredProperty {
-		var next = self
-		next.hint = hint
-		next.hintString = hintString
-		next
-	}
-}
-
-/// Metadata for a registered GDExtension signal.
-pub struct RegisteredSignal {
-	pub name: String
-	pub paramNames: List[String]
-	pub paramTypes: List[GDExtensionVariantType]
-}
-
-def RegisteredSignal {
-	pub fun New(name: String, paramNames: List[String], paramTypes: List[GDExtensionVariantType]) -> RegisteredSignal {
-		RegisteredSignal{ name: name; paramNames: paramNames; paramTypes: paramTypes }
-	}
-}
-
-/// Metadata for a registered GDExtension class and all of its bound members.
-pub struct RegisteredClass {
-	pub name: String
-	pub baseClass: String
-	pub isTool: Bool
-	pub methods: List[RegisteredMethod]
-	pub properties: List[RegisteredProperty]
-	pub signals: List[RegisteredSignal]
-}
-
-/// Lifecycle callback entry executed during `InitializeLevel` / `DeinitializeLevel`.
-pub struct LifecycleHook {
-	pub level: GDExtensionInitializationLevel
-	pub name: String
-	pub onInit: ?(() -> Unit)
-	pub onDeinit: ?(() -> Unit)
-}
-
-/// Headless-testable runtime registry for Godot 4 GDExtension classes, methods, properties, signals, and lifecycle stages.
-pub struct ExtensionRegistry {
-	pub entrySymbol: String
-	pub classes: List[RegisteredClass]
-	pub hooks: List[LifecycleHook]
-	pub initializedLevels: List[GDExtensionInitializationLevel]
-	pub lifecycleLog: List[String]
-}
-
-def ExtensionRegistry {
-	/// Creates a new empty `ExtensionRegistry` bound to `entrySymbol`.
-	pub fun New(entrySymbol: String) -> ExtensionRegistry {
-		ExtensionRegistry{
-			entrySymbol: entrySymbol
-			classes: []
-			hooks: []
-			initializedLevels: []
-			lifecycleLog: []
-		}
-	}
-
-	/// Registers a GDExtension class inheriting from `baseClass`.
-
-	pub fun RegisterClass(var self, name: String, baseClass: String) -> Unit ! String {
-		self.RegisterClassWithOptions(name, baseClass, false)
-	}
-
-	/// Registers a GDExtension class with explicit `isTool` flag.
-
-	pub fun RegisterClassWithOptions(var self, name: String, baseClass: String, isTool: Bool) -> Unit ! String {
-		if name.Len() == 0 { return .Err("class name must not be empty") }
-		if baseClass.Len() == 0 { return .Err("base class name must not be empty") }
-		for c in self.classes {
-			if c.name == name { return .Err("duplicate Godot class registration: " + name) }
-		}
-		self.classes.Push(RegisteredClass{
-			name: name
-			baseClass: baseClass
-			isTool: isTool
-			methods: []
-			properties: []
-			signals: []
-		})
-		.Ok(.())
-	}
-
-	/// Registers a method on an already-registered class `className`.
-
-	pub fun RegisterMethod(var self, className: String, method: RegisteredMethod) -> Unit ! String {
-		if method.name.Len() == 0 { return .Err("method name must not be empty") }
-		var i: I64 = 0
-		for i < self.classes.Len() {
-			if self.classes[i].name == className {
-				for existing in self.classes[i].methods {
-					if existing.name == method.name {
-						return .Err("duplicate method \"" + method.name + "\" on class \"" + className + "\"")
-					}
-				}
-				self.classes[i].methods.Push(method)
-				return .Ok(.())
-			}
-			i += 1
-		}
-		.Err("unknown Godot class: " + className)
-	}
-
-	/// Registers a property on an already-registered class `className`.
-
-	pub fun RegisterProperty(var self, className: String, prop: RegisteredProperty) -> Unit ! String {
-		if prop.name.Len() == 0 { return .Err("property name must not be empty") }
-		var i: I64 = 0
-		for i < self.classes.Len() {
-			if self.classes[i].name == className {
-				for existing in self.classes[i].properties {
-					if existing.name == prop.name {
-						return .Err("duplicate property \"" + prop.name + "\" on class \"" + className + "\"")
-					}
-				}
-				self.classes[i].properties.Push(prop)
-				return .Ok(.())
-			}
-			i += 1
-		}
-		.Err("unknown Godot class: " + className)
-	}
-
-	/// Registers a signal on an already-registered class `className`.
-
-	pub fun RegisterSignal(var self, className: String, sig: RegisteredSignal) -> Unit ! String {
-		if sig.name.Len() == 0 { return .Err("signal name must not be empty") }
-		if sig.paramNames.Len() != sig.paramTypes.Len() {
-			return .Err("signal parameter names and types length mismatch on \"" + sig.name + "\"")
-		}
-		var i: I64 = 0
-		for i < self.classes.Len() {
-			if self.classes[i].name == className {
-				for existing in self.classes[i].signals {
-					if existing.name == sig.name {
-						return .Err("duplicate signal \"" + sig.name + "\" on class \"" + className + "\"")
-					}
-				}
-				self.classes[i].signals.Push(sig)
-				return .Ok(.())
-			}
-			i += 1
-		}
-		.Err("unknown Godot class: " + className)
-	}
-
-	/// Registers `onInit` and `onDeinit` lifecycle hooks for `level`.
-
-	pub fun OnLevel(var self, level: GDExtensionInitializationLevel, name: String, onInit: ?(() -> Unit), onDeinit: ?(() -> Unit)) {
-		self.hooks.Push(LifecycleHook{
-			level: level
-			name: name
-			onInit: onInit
-			onDeinit: onDeinit
-		})
-	}
-
-	/// Runs all `onInit` hooks registered for `level` in registration order.
-
-	pub fun InitializeLevel(var self, level: GDExtensionInitializationLevel) {
-		self.initializedLevels.Push(level)
-		for hook in self.hooks {
-			if hook.level == level {
-				self.lifecycleLog.Push("init:" + level.ToString() + ":" + hook.name)
-				if let .Some(cb) = hook.onInit {
-					cb()
-				}
-			}
-		}
-	}
-
-	/// Runs all `onDeinit` hooks registered for `level` in reverse registration order.
-
-	pub fun DeinitializeLevel(var self, level: GDExtensionInitializationLevel) {
-		var i = self.hooks.Len() - 1
-		for i >= 0 {
-			let hook = self.hooks[i]
-			if hook.level == level {
-				self.lifecycleLog.Push("deinit:" + level.ToString() + ":" + hook.name)
-				if let .Some(cb) = hook.onDeinit {
-					cb()
-				}
-			}
-			i -= 1
-		}
-	}
-
-	/// Runs initialization through all 4 Godot stages (`Core -> Servers -> Scene -> Editor`).
-
-	pub fun InitializeAll(var self) {
-		self.InitializeLevel(.Core)
-		self.InitializeLevel(.Servers)
-		self.InitializeLevel(.Scene)
-		self.InitializeLevel(.Editor)
-	}
-
-	/// Runs teardown in reverse Godot stage order (`Editor -> Scene -> Servers -> Core`).
-
-	pub fun DeinitializeAll(var self) {
-		self.DeinitializeLevel(.Editor)
-		self.DeinitializeLevel(.Scene)
-		self.DeinitializeLevel(.Servers)
-		self.DeinitializeLevel(.Core)
-	}
-
-	/// Finds a registered class by name.
-
-	pub fun FindClass(self, name: String) -> ?RegisteredClass {
-		for c in self.classes {
-			if c.name == name { return .Some(c) }
-		}
-		.None
-	}
-
-	pub fun ClassCount(self) -> I64 {
-		self.classes.Len()
-	}
-
-	pub fun TotalMethods(self) -> I64 {
-		var n: I64 = 0
-		for c in self.classes {
-			n += c.methods.Len()
-		}
-		n
-	}
-
-	pub fun TotalProperties(self) -> I64 {
-		var n: I64 = 0
-		for c in self.classes {
-			n += c.properties.Len()
-		}
-		n
-	}
-
-	pub fun TotalSignals(self) -> I64 {
-		var n: I64 = 0
-		for c in self.classes {
-			n += c.signals.Len()
-		}
-		n
-	}
 }

@@ -3,7 +3,6 @@
 import core.ffi
 import std.alloc
 import std.ffi as sffi
-import std.strings
 
 // --- Godot GDExtension ClassDB Proc Names ---
 
@@ -23,6 +22,7 @@ const RAW_GODOT_STRING_BYTES: I64 = 24
 
 fun ResolveProc[F](iface: GDExtensionInterface, name: String) -> Result[ffi.CFunc[F], String] {
 	match iface.Proc(name) {
+		// SAFETY: iface.Proc returned a non-null GDExtension proc pointer whose C ABI signature matches F per gdextension_interface.h.
 		.Some(raw) => .Ok(unsafe raw as ffi.CFunc[F])
 		.None => .Err("missing Godot GDExtension proc \"" + name + "\"")
 	}
@@ -109,14 +109,18 @@ def GDExtensionClassDB {
 		var stringNameDestructor: ?ffi.CFunc[(*ffi.CVoid) -> Unit] = .None
 		match ResolveProc[(I32) -> ?*ffi.CVoid](iface, GDEXTENSION_PROC_VARIANT_GET_PTR_DESTRUCTOR) {
 			.Ok(getPtrDestructor) => {
+				// SAFETY: getPtrDestructor is resolved from Godot's variant_get_ptr_destructor proc and called with a valid variant type code.
 				match unsafe getPtrDestructor.Call(GDExtensionVariantType.String.ToCode()) {
 					.Some(raw) => {
+						// SAFETY: non-null pointer returned by variant_get_ptr_destructor(String) has C signature void(*)(void*).
 						stringDestructor = .Some(unsafe raw as ffi.CFunc[(*ffi.CVoid) -> Unit])
 					}
 					.None => {}
 				}
+				// SAFETY: getPtrDestructor is resolved from Godot's variant_get_ptr_destructor proc and called with a valid variant type code.
 				match unsafe getPtrDestructor.Call(GDExtensionVariantType.StringName.ToCode()) {
 					.Some(raw) => {
+						// SAFETY: non-null pointer returned by variant_get_ptr_destructor(StringName) has C signature void(*)(void*).
 						stringNameDestructor = .Some(unsafe raw as ffi.CFunc[(*ffi.CVoid) -> Unit])
 					}
 					.None => {}
@@ -140,6 +144,7 @@ def GDExtensionClassDB {
 	}
 
 	fun AllocRawString(self) -> Result[*ffi.CVoid, String] {
+		// SAFETY: allocates a fixed-size opaque buffer with headroom for Godot String/StringName placement-new.
 		match unsafe alloc.TryAlloc[U8](RAW_GODOT_STRING_BYTES) {
 			.Some(p) => .Ok(p as *ffi.CVoid)
 			.None => .Err("godot: failed to allocate native String storage")
@@ -148,19 +153,24 @@ def GDExtensionClassDB {
 
 	fun FreeRawString(self, ptr: *ffi.CVoid) {
 		if let .Some(dtor) = self.stringDestructor {
+			// SAFETY: ptr holds a live Godot String initialized via stringNewUtf8 and is destroyed at most once.
 			unsafe dtor.Call(ptr)
 		}
+		// SAFETY: ptr was allocated by AllocRawString via alloc.TryAlloc[U8] and is freed exactly once.
 		unsafe alloc.Free(ptr as *U8)
 	}
 
 	fun FreeRawStringName(self, ptr: *ffi.CVoid) {
 		if let .Some(dtor) = self.stringNameDestructor {
+			// SAFETY: ptr holds a live Godot StringName initialized via stringNameNewUtf8 and is destroyed at most once.
 			unsafe dtor.Call(ptr)
 		}
+		// SAFETY: ptr was allocated by AllocRawString via alloc.TryAlloc[U8] and is freed exactly once.
 		unsafe alloc.Free(ptr as *U8)
 	}
 
 	fun NewRawStringName(self, value: String) -> Result[*ffi.CVoid, String] {
+		// SAFETY: ToCString returns an owned NUL-terminated UTF-8 buffer or .None on interior NUL/OOM.
 		let cstr = match unsafe sffi.ToCString(value) {
 			.Some(p) => p
 			.None => return .Err("godot: StringName value contains an interior NUL byte or failed to allocate")
@@ -168,10 +178,12 @@ def GDExtensionClassDB {
 		let storage = match self.AllocRawString() {
 			.Ok(p) => p
 			.Err(e) => {
+				// SAFETY: cstr was allocated by sffi.ToCString and is freed on storage allocation failure.
 				unsafe alloc.Free(cstr)
 				return .Err(e)
 			}
 		}
+		// SAFETY: storage is a writable RAW_GODOT_STRING_BYTES buffer and cstr is a valid NUL-terminated UTF-8 string freed immediately after.
 		unsafe {
 			self.stringNameNewUtf8.Call(storage, cstr)
 			alloc.Free(cstr)
@@ -180,6 +192,7 @@ def GDExtensionClassDB {
 	}
 
 	fun NewRawString(self, value: String) -> Result[*ffi.CVoid, String] {
+		// SAFETY: ToCString returns an owned NUL-terminated UTF-8 buffer or .None on interior NUL/OOM.
 		let cstr = match unsafe sffi.ToCString(value) {
 			.Some(p) => p
 			.None => return .Err("godot: String value contains an interior NUL byte or failed to allocate")
@@ -187,10 +200,12 @@ def GDExtensionClassDB {
 		let storage = match self.AllocRawString() {
 			.Ok(p) => p
 			.Err(e) => {
+				// SAFETY: cstr was allocated by sffi.ToCString and is freed on storage allocation failure.
 				unsafe alloc.Free(cstr)
 				return .Err(e)
 			}
 		}
+		// SAFETY: storage is a writable RAW_GODOT_STRING_BYTES buffer and cstr is a valid NUL-terminated UTF-8 string freed immediately after.
 		unsafe {
 			self.stringNewUtf8.Call(storage, cstr)
 			alloc.Free(cstr)
@@ -237,352 +252,5 @@ def GDExtensionClassDB {
 		self.FreeRawStringName(alloc.name)
 		self.FreeRawStringName(alloc.className)
 		self.FreeRawString(alloc.hintString)
-	}
-
-	/// Registers a class in Godot's real `ClassDB` through `classdb_register_extension_class2`.
-	pub fun RegisterClass(self, className: String, baseClass: String, isTool: Bool) -> Unit ! String {
-		_ = isTool
-		if className.Trim().Len() == 0 { return .Err("class name must not be empty") }
-		if baseClass.Trim().Len() == 0 {
-			return .Err("base class name must not be empty")
-		}
-		let classPtr = match self.NewRawStringName(className) {
-			.Ok(p) => p
-			.Err(e) => return .Err(e)
-		}
-		let parentPtr = match self.NewRawStringName(baseClass) {
-			.Ok(p) => p
-			.Err(e) => {
-				self.FreeRawStringName(classPtr)
-				return .Err(e)
-			}
-		}
-		var creationInfo = GDExtensionClassCreationInfo2{ isVirtual: 0u8; isAbstract: 0u8; isExposed: 1u8 }
-		unsafe {
-			self.registerClass2.Call(self.iface.library, .Some(classPtr), .Some(parentPtr), &creationInfo)
-		}
-		self.FreeRawStringName(classPtr)
-		self.FreeRawStringName(parentPtr)
-		.Ok(.())
-	}
-
-	/// Registers a method on `className` through `classdb_register_extension_class_method`.
-	pub fun RegisterMethod(self, className: String, method: RegisteredMethod) -> Unit ! String {
-		if className.Trim().Len() == 0 { return .Err("class name must not be empty") }
-		if method.name.Trim().Len() == 0 {
-			return .Err("method name must not be empty")
-		}
-		let classPtr = match self.NewRawStringName(className) {
-			.Ok(p) => p
-			.Err(e) => return .Err(e)
-		}
-		let methodNamePtr = match self.NewRawStringName(method.name) {
-			.Ok(p) => p
-			.Err(e) => {
-				self.FreeRawStringName(classPtr)
-				return .Err(e)
-			}
-		}
-		let hasRet = method.returnType != .Nil
-		let retAlloc = match self.MakePropertyInfo("return", method.returnType, GDEXTENSION_PROPERTY_HINT_NONE, "", GDEXTENSION_PROPERTY_USAGE_DEFAULT) {
-			.Ok(a) => a
-			.Err(e) => {
-				self.FreeRawStringName(classPtr)
-				self.FreeRawStringName(methodNamePtr)
-				return .Err(e)
-			}
-		}
-		let allocs: List[PropertyInfoAlloc] = [retAlloc]
-		let argInfos: List[GDExtensionPropertyInfo] = []
-		let argMetadatas: List[I32] = []
-		var argIndex: I64 = 0
-		for argType in method.paramTypes {
-			let alloc = match self.MakePropertyInfo("arg" + argIndex.ToString(), argType, GDEXTENSION_PROPERTY_HINT_NONE, "", GDEXTENSION_PROPERTY_USAGE_DEFAULT) {
-				.Ok(a) => a
-				.Err(e) => {
-					for owned in allocs {
-						self.FreePropertyInfoAlloc(owned)
-					}
-					self.FreeRawStringName(classPtr)
-					self.FreeRawStringName(methodNamePtr)
-					return .Err(e)
-				}
-			}
-			allocs.Push(alloc)
-			argInfos.Push(alloc.info)
-			argMetadatas.Push(GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE)
-			argIndex += 1
-		}
-		var methodInfo = GDExtensionClassMethodInfo{
-			name: .Some(methodNamePtr)
-			callFunc: .None
-			ptrcallFunc: .None
-			methodFlags: method.flags
-			hasReturnValue: if hasRet { 1u8 } else { 0u8 }
-			returnValueInfo: .None
-			returnValueMetadata: GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE
-			argumentCount: argInfos.Len() as U32
-			argumentsInfo: .None
-			argumentsMetadata: .None
-			defaultArgumentCount: 0u32
-			defaultArguments: .None
-		}
-		if hasRet {
-			methodInfo.returnValueInfo = .Some(unsafe &retAlloc.info)
-		}
-		if argInfos.Len() > 0 {
-			fixed (argInfos) {
-				fixed (argMetadatas) {
-					let argsPtr = unsafe argInfos.AsPtr()
-					let metaPtr = unsafe argMetadatas.AsPtr()
-					methodInfo.argumentsInfo = .Some(argsPtr)
-					methodInfo.argumentsMetadata = .Some(metaPtr)
-					unsafe {
-						self.registerMethod.Call(self.iface.library, .Some(classPtr), &methodInfo)
-					}
-				}
-			}
-		} else {
-			unsafe {
-				self.registerMethod.Call(self.iface.library, .Some(classPtr), &methodInfo)
-			}
-		}
-		for owned in allocs {
-			self.FreePropertyInfoAlloc(owned)
-		}
-		self.FreeRawStringName(classPtr)
-		self.FreeRawStringName(methodNamePtr)
-		.Ok(.())
-	}
-
-	/// Registers a property on `className` through `classdb_register_extension_class_property`.
-	pub fun RegisterProperty(self, className: String, prop: RegisteredProperty) -> Unit ! String {
-		if className.Trim().Len() == 0 { return .Err("class name must not be empty") }
-		if prop.name.Trim().Len() == 0 {
-			return .Err("property name must not be empty")
-		}
-		let classPtr = match self.NewRawStringName(className) {
-			.Ok(p) => p
-			.Err(e) => return .Err(e)
-		}
-		let alloc = match self.MakePropertyInfo(prop.name, prop.typ, prop.hint, prop.hintString, prop.usage) {
-			.Ok(a) => a
-			.Err(e) => {
-				self.FreeRawStringName(classPtr)
-				return .Err(e)
-			}
-		}
-		let setterPtr = match self.NewRawStringName(prop.setter) {
-			.Ok(p) => p
-			.Err(e) => {
-				self.FreePropertyInfoAlloc(alloc)
-				self.FreeRawStringName(classPtr)
-				return .Err(e)
-			}
-		}
-		let getterPtr = match self.NewRawStringName(prop.getter) {
-			.Ok(p) => p
-			.Err(e) => {
-				self.FreeRawStringName(setterPtr)
-				self.FreePropertyInfoAlloc(alloc)
-				self.FreeRawStringName(classPtr)
-				return .Err(e)
-			}
-		}
-		unsafe {
-			self.registerProperty.Call(self.iface.library, .Some(classPtr), &alloc.info, .Some(setterPtr), .Some(getterPtr))
-		}
-		self.FreePropertyInfoAlloc(alloc)
-		self.FreeRawStringName(setterPtr)
-		self.FreeRawStringName(getterPtr)
-		self.FreeRawStringName(classPtr)
-		.Ok(.())
-	}
-
-	/// Registers a signal on `className` through `classdb_register_extension_class_signal`.
-	pub fun RegisterSignal(self, className: String, sig: RegisteredSignal) -> Unit ! String {
-		if className.Trim().Len() == 0 { return .Err("class name must not be empty") }
-		if sig.name.Trim().Len() == 0 { return .Err("signal name must not be empty") }
-		if sig.paramNames.Len() != sig.paramTypes.Len() {
-			return .Err("signal parameter names and types length mismatch on \"" + sig.name + "\"")
-		}
-		let classPtr = match self.NewRawStringName(className) {
-			.Ok(p) => p
-			.Err(e) => return .Err(e)
-		}
-		let signalPtr = match self.NewRawStringName(sig.name) {
-			.Ok(p) => p
-			.Err(e) => {
-				self.FreeRawStringName(classPtr)
-				return .Err(e)
-			}
-		}
-		let allocs: List[PropertyInfoAlloc] = []
-		let argInfos: List[GDExtensionPropertyInfo] = []
-		var i: I64 = 0
-		for i < sig.paramTypes.Len() {
-			let rawName = sig.paramNames[i].Trim()
-			let paramName = if rawName.Len() > 0 { rawName } else { "arg" + i.ToString() }
-			let alloc = match self.MakePropertyInfo(paramName, sig.paramTypes[i], GDEXTENSION_PROPERTY_HINT_NONE, "", GDEXTENSION_PROPERTY_USAGE_DEFAULT) {
-				.Ok(a) => a
-				.Err(e) => {
-					for owned in allocs {
-						self.FreePropertyInfoAlloc(owned)
-					}
-					self.FreeRawStringName(classPtr)
-					self.FreeRawStringName(signalPtr)
-					return .Err(e)
-				}
-			}
-			allocs.Push(alloc)
-			argInfos.Push(alloc.info)
-			i += 1
-		}
-		let argCount = argInfos.Len() as I64
-		if argCount > 0 {
-			fixed (argInfos) {
-				let argsPtr = unsafe argInfos.AsPtr()
-				unsafe {
-					self.registerSignal.Call(self.iface.library, .Some(classPtr), .Some(signalPtr), .Some(argsPtr), argCount)
-				}
-			}
-		} else {
-			unsafe {
-				self.registerSignal.Call(self.iface.library, .Some(classPtr), .Some(signalPtr), .None, 0 as I64)
-			}
-		}
-		for owned in allocs {
-			self.FreePropertyInfoAlloc(owned)
-		}
-		self.FreeRawStringName(classPtr)
-		self.FreeRawStringName(signalPtr)
-		.Ok(.())
-	}
-
-	/// Unregisters `className` from Godot's real `ClassDB` through `classdb_unregister_extension_class`.
-	pub fun UnregisterClass(self, className: String) -> Unit ! String {
-		if className.Trim().Len() == 0 { return .Err("class name must not be empty") }
-		let classPtr = match self.NewRawStringName(className) {
-			.Ok(p) => p
-			.Err(e) => return .Err(e)
-		}
-		unsafe {
-			self.unregisterClass.Call(self.iface.library, .Some(classPtr))
-		}
-		self.FreeRawStringName(classPtr)
-		.Ok(.())
-	}
-
-	fun RegisterRegisteredClass(self, cls: RegisteredClass) -> Unit ! String {
-		match self.RegisterClass(cls.name, cls.baseClass, cls.isTool) {
-			.Ok(_) => {}
-			.Err(e) => return .Err(e)
-		}
-		for method in cls.methods {
-			match self.RegisterMethod(cls.name, method) {
-				.Ok(_) => {}
-				.Err(e) => return .Err(e)
-			}
-		}
-		for prop in cls.properties {
-			match self.RegisterProperty(cls.name, prop) {
-				.Ok(_) => {}
-				.Err(e) => return .Err(e)
-			}
-		}
-		for sig in cls.signals {
-			match self.RegisterSignal(cls.name, sig) {
-				.Ok(_) => {}
-				.Err(e) => return .Err(e)
-			}
-		}
-		.Ok(.())
-	}
-
-	/// Registers every class/member from an `ExtensionRegistry` with Godot's real `ClassDB`.
-	/// Parent extension classes are registered before their subclasses.
-	pub fun RegisterRegistry(self, reg: ExtensionRegistry) -> Unit ! String {
-		var pending: List[RegisteredClass] = []
-		for cls in reg.classes {
-			pending.Push(cls)
-		}
-		for pending.Len() > 0 {
-			var next: List[RegisteredClass] = []
-			var progressed = false
-			for cls in pending {
-				var parentPending = false
-				for other in pending {
-					if other.name != cls.name && other.name == cls.baseClass {
-						parentPending = true
-						break
-					}
-				}
-				if parentPending {
-					next.Push(cls)
-					continue
-				}
-				match self.RegisterRegisteredClass(cls) {
-					.Ok(_) => {}
-					.Err(e) => return .Err(e)
-				}
-				progressed = true
-			}
-			if !progressed {
-				// Cycle in declared base classes: fall back to declaration order.
-				for cls in pending {
-					match self.RegisterRegisteredClass(cls) {
-						.Ok(_) => {}
-						.Err(e) => return .Err(e)
-					}
-				}
-				return .Ok(.())
-			}
-			pending = next
-		}
-		.Ok(.())
-	}
-
-	/// Unregisters every class from an `ExtensionRegistry`; subclasses are removed before their parents.
-	pub fun UnregisterRegistry(self, reg: ExtensionRegistry) -> Unit ! String {
-		var remaining: List[RegisteredClass] = []
-		for cls in reg.classes {
-			remaining.Push(cls)
-		}
-		for remaining.Len() > 0 {
-			var next: List[RegisteredClass] = []
-			var progressed = false
-			for cls in remaining {
-				var hasChild = false
-				for other in remaining {
-					if other.name != cls.name && other.baseClass == cls.name {
-						hasChild = true
-						break
-					}
-				}
-				if hasChild {
-					next.Push(cls)
-					continue
-				}
-				match self.UnregisterClass(cls.name) {
-					.Ok(_) => {}
-					.Err(e) => return .Err(e)
-				}
-				progressed = true
-			}
-			if !progressed {
-				// Cycle in declared base classes: fall back to reverse declaration order.
-				var j = remaining.Len() - 1
-				for j >= 0 {
-					match self.UnregisterClass(remaining[j].name) {
-						.Ok(_) => {}
-						.Err(e) => return .Err(e)
-					}
-					j -= 1
-				}
-				return .Ok(.())
-			}
-			remaining = next
-		}
-		.Ok(.())
 	}
 }
