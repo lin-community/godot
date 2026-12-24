@@ -1,0 +1,225 @@
+# Lin Programming Language — LLM Reference (lin 0.21.0)
+
+> Auto-generated directly from the compiler's embedded prelude SSOT and source ASTs (`lin doc --format llms`).
+
+## Syntax & Anti-Hallucination Quick Reference
+- **Declarations**: `fun Name(a: I64, b: String) -> I64 { ... }`, `let x = 1` (immutable), `var y = 2` (mutable), `const N = 10`. Visibility: `pub`, `internal`, or private by default. No `fn`, `mut`, `:=`, or mandatory semicolons.
+- **Methods & Traits**: `def Point { pub fun Len(self) -> F64 { ... }; pub fun Move(var self, dx: F64) { ... } }` and `def Point: ToString { ... }` (use `def`, NOT `impl`).
+- **Types & Generics**: `I8/I16/I32/I64/I128/ISize`, `U8/U16/U32/U64/U128/USize`, `F16/F32/F64`, `Bool`, `Char`, `String`, `Unit` (`F16`/`I128`/`U128` are non-FFI-safe across `@Extern`/`@Export`). Generics use brackets: `List[T]`, `Map[K, V]`, `Set[T]`, `?T` (`Option[T]`), `T ! E` (`Result[T, E]`), `^T` (heap ref), `*T` (unsafe raw ptr).
+- **Literals & Strings**: list `[1, 2]`, map `["k": 1]`, empty map `[:]`, struct `Point{ x: 1; y: 2 }` (separate inline fields with `;` or newlines, NOT `,`), byte literal `b'a'`, string interpolation `"hi ${name}"`, multiline indent-stripped `"""..."""` (content begins on next line), and raw strings `#"no "escape""#` / `#"""..."""#`.
+- **Control Flow**: `if cond { ... } else { ... }`, `if let .Some(v) = opt { ... }`, `for x in xs { ... }`, `for cond { ... }` (NO `while` keyword), `match v { .Ok(x) => x; .Err(e) => ... }`, `defer { ... }`.
+- **Error Handling**: `Result[T, E]` is written `T ! E` with `.Ok(v)` / `.Err(e)`. Propagate errors with prefix `try expr` (NOT postfix `?`). Coalesce `?T` with `opt ?? fallback`.
+- **Concurrency**: `let tk = spawn { ... }; tk.Join()`, `Channel[T].New(cap)` (`ch <- v`, `<-ch`), `Mutex[T].New(init)` (`.With[R]((st) => ...)` / `.Get()` / `.Set(v)`).
+- **Attributes & Testing**: `@Test fun TestFoo(t: ^testing.Test)`, `@Bench fun BenchFoo(b: ^testing.Bench)`, `@Derive(.Ord, .ToString)`, `@When(BuildTarget.OS == .Windows)`, `@file:When(...)`, `@Embed("file")`, `@Extern("sym", abi: "c")`.
+- **Machine-Readable CLI**: `lin check --format json`, `lin build --format json`, `lin test --format json`, `lin inspect --format json`, `lin targets --format json`, `lin doc --format llms`, `lin mcp`.
+
+## Module `src`
+Real Godot 4 ClassDB registration wrappers resolving GDExtension interface procs via `GDExtensionInterface.Proc`.
+- `pub const GDEXTENSION_PROC_STRING_NAME_NEW_UTF8: String`
+- `pub const GDEXTENSION_PROC_STRING_NEW_UTF8: String`
+- `pub const GDEXTENSION_PROC_VARIANT_GET_PTR_DESTRUCTOR: String`
+- `pub const GDEXTENSION_PROC_CLASSDB_REGISTER_CLASS2: String`
+- `pub const GDEXTENSION_PROC_CLASSDB_REGISTER_METHOD: String`
+- `pub const GDEXTENSION_PROC_CLASSDB_REGISTER_PROPERTY: String`
+- `pub const GDEXTENSION_PROC_CLASSDB_REGISTER_SIGNAL: String`
+- `pub const GDEXTENSION_PROC_CLASSDB_UNREGISTER_CLASS: String`
+- `pub const GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE: I32`
+- `pub struct GDExtensionClassDB { pub iface: GDExtensionInterface pub stringNameNewUtf8: ffi.CFunc[Func(*ffi.CVoid,*U8)->Unit] pub stringNewUtf8: ffi.CFunc[Func(*ffi.CVoid,*U8)->Unit] pub stringDestructor: Option[ffi.CFunc[Func(*ffi.CVoid)->Unit]] pub stringNameDestructor: Option[ffi.CFunc[Func(*ffi.CVoid)->Unit]] pub registerClass2: ffi.CFunc[Func(Option[*ffi.CVoid],Option[*ffi.CVoid],Option[*ffi.CVoid],*GDExtensionClassCreationInfo2)->Unit] pub registerMethod: ffi.CFunc[Func(Option[*ffi.CVoid],Option[*ffi.CVoid],*GDExtensionClassMethodInfo)->Unit] pub registerProperty: ffi.CFunc[Func(Option[*ffi.CVoid],Option[*ffi.CVoid],*GDExtensionPropertyInfo,Option[*ffi.CVoid],Option[*ffi.CVoid])->Unit] pub registerSignal: ffi.CFunc[Func(Option[*ffi.CVoid],Option[*ffi.CVoid],Option[*ffi.CVoid],Option[*GDExtensionPropertyInfo],I64)->Unit] pub unregisterClass: ffi.CFunc[Func(Option[*ffi.CVoid],Option[*ffi.CVoid])->Unit] }` — Cached Godot ClassDB registration/unregistration entry points resolved from `GDExtensionInterface`.
+- `pub fun GDExtensionClassDB.New(iface: GDExtensionInterface) -> Result[GDExtensionClassDB,String]` — Resolves all ClassDB and string-construction procs through `iface.Proc`.
+- `pub fun GDExtensionClassDB.RegisterClass(self, className: String, baseClass: String, isTool: Bool) -> Result[Unit,String]` — Registers a class in Godot's real `ClassDB` through `classdb_register_extension_class2`.
+- `pub fun GDExtensionClassDB.RegisterMethod(self, className: String, method: RegisteredMethod) -> Result[Unit,String]` — Registers a method on `className` through `classdb_register_extension_class_method`.
+- `pub fun GDExtensionClassDB.RegisterProperty(self, className: String, prop: RegisteredProperty) -> Result[Unit,String]` — Registers a property on `className` through `classdb_register_extension_class_property`.
+- `pub fun GDExtensionClassDB.RegisterSignal(self, className: String, sig: RegisteredSignal) -> Result[Unit,String]` — Registers a signal on `className` through `classdb_register_extension_class_signal`.
+- `pub fun GDExtensionClassDB.UnregisterClass(self, className: String) -> Result[Unit,String]` — Unregisters `className` from Godot's real `ClassDB` through `classdb_unregister_extension_class`.
+- `pub fun GDExtensionClassDB.RegisterRegistry(self, reg: ExtensionRegistry) -> Result[Unit,String]` — Registers every class/member from an `ExtensionRegistry` with Godot's real `ClassDB`.
+- `pub fun GDExtensionClassDB.UnregisterRegistry(self, reg: ExtensionRegistry) -> Result[Unit,String]` — Unregisters every class from an `ExtensionRegistry`; subclasses are removed before their parents.
+- `pub fun AppendLinStringLiteral(sb: StringBuilder, s: String)` — Appends `s` as a double-quoted, escaped Lin source string literal without allocating an intermediate string.
+- `pub fun GenerateGdExtensionManifest(opts: GeneratorOptions) -> String` — Generates a standard Godot 4 `.gdextension` manifest mapping all 7 desktop, mobile, and WebAssembly targets
+- `pub fun GenerateLinBindings(schema: GodotSchema, opts: GeneratorOptions) -> String` — Generates deterministic, warning-free Lin GDExtension registration boilerplate (`godot_bindings.gen.lin`)
+- `pub const GDEXTENSION_INITIALIZATION_CORE: I32`
+- `pub const GDEXTENSION_INITIALIZATION_SERVERS: I32`
+- `pub const GDEXTENSION_INITIALIZATION_SCENE: I32`
+- `pub const GDEXTENSION_INITIALIZATION_EDITOR: I32`
+- `pub const GDEXTENSION_MAX_INITIALIZATION_LEVEL: I32`
+- `pub enum GDExtensionInitializationLevel { Core Servers Scene Editor }` — Typed Godot 4 GDExtension initialization stage (`GDExtensionInitializationLevel`).
+- `pub fun GDExtensionInitializationLevel.ToCode(self) -> I32`
+- `pub fun GDExtensionInitializationLevel.FromCode(code: I32) -> Option[GDExtensionInitializationLevel]`
+- `pub fun GDExtensionInitializationLevel.ToString(self) -> String`
+- `pub enum GDExtensionVariantType { Nil Bool Int Float String Vector2 Vector2i Rect2 Rect2i Vector3 Vector3i Transform2D Vector4 Vector4i Plane Quaternion Aabb Basis Transform3D Projection Color StringName NodePath Rid Object Callable Signal Dictionary Array PackedByteArray PackedInt32Array PackedInt64Array PackedFloat32Array PackedFloat64Array PackedStringArray PackedVector2Array PackedVector3Array PackedColorArray PackedVector4Array }` — Canonical Godot 4 `GDExtensionVariantType` enum covering `Nil` (0) through `PackedColorArray` (37) / `PackedVector4Array` (38).
+- `pub fun GDExtensionVariantType.ToCode(self) -> I32` — Returns the exact integer code matching `GDExtensionVariantType` in `gdextension_interface.h`.
+- `pub fun GDExtensionVariantType.FromCode(code: I32) -> Option[GDExtensionVariantType]` — Maps a Godot `GDExtensionVariantType` integer back to the Lin enum.
+- `pub fun GDExtensionVariantType.ToLinVariantExpr(self) -> String` — Returns the Lin enum variant literal name (e.g. `".Int"`, `".Vector2"`) for codegen.
+- `pub fun GDExtensionVariantType.ToString(self) -> String`
+- `pub const GDEXTENSION_CALL_OK: I32`
+- `pub const GDEXTENSION_CALL_ERROR_INVALID_METHOD: I32`
+- `pub const GDEXTENSION_CALL_ERROR_INVALID_ARGUMENT: I32`
+- `pub const GDEXTENSION_CALL_ERROR_TOO_MANY_ARGUMENTS: I32`
+- `pub const GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS: I32`
+- `pub const GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL: I32`
+- `pub const GDEXTENSION_CALL_ERROR_METHOD_NOT_CONST: I32`
+- `pub const GDEXTENSION_METHOD_FLAG_NORMAL: U32`
+- `pub const GDEXTENSION_METHOD_FLAG_EDITOR: U32`
+- `pub const GDEXTENSION_METHOD_FLAG_CONST: U32`
+- `pub const GDEXTENSION_METHOD_FLAG_VIRTUAL: U32`
+- `pub const GDEXTENSION_METHOD_FLAG_VARARG: U32`
+- `pub const GDEXTENSION_METHOD_FLAG_STATIC: U32`
+- `pub const GDEXTENSION_PROPERTY_HINT_NONE: U32`
+- `pub const GDEXTENSION_PROPERTY_HINT_RANGE: U32`
+- `pub const GDEXTENSION_PROPERTY_HINT_ENUM: U32`
+- `pub const GDEXTENSION_PROPERTY_HINT_FILE: U32`
+- `pub const GDEXTENSION_PROPERTY_HINT_RESOURCE_TYPE: U32`
+- `pub const GDEXTENSION_PROPERTY_USAGE_NONE: U32`
+- `pub const GDEXTENSION_PROPERTY_USAGE_STORAGE: U32`
+- `pub const GDEXTENSION_PROPERTY_USAGE_EDITOR: U32`
+- `pub const GDEXTENSION_PROPERTY_USAGE_DEFAULT: U32`
+- `pub struct GDExtensionInitialization { pub minimumInitializationLevel: I32 pub userdata: Option[*ffi.CVoid] pub initialize: Option[ffi.CFunc[Func(Option[*ffi.CVoid],I32)->Unit]] pub deinitialize: Option[ffi.CFunc[Func(Option[*ffi.CVoid],I32)->Unit]] }` — C ABI layout matching `GDExtensionInitialization` in `gdextension_interface.h`.
+- `pub struct GDExtensionCallError { pub error: I32 pub argument: I32 pub expected: I32 }` — C ABI layout matching `GDExtensionCallError` in `gdextension_interface.h`.
+- `pub struct GDExtensionPropertyInfo { pub typ: I32 pub name: Option[*ffi.CVoid] pub className: Option[*ffi.CVoid] pub hint: U32 pub hintString: Option[*ffi.CVoid] pub usage: U32 }` — C ABI layout matching `GDExtensionPropertyInfo` in `gdextension_interface.h`.
+- `pub struct GDExtensionClassMethodInfo { pub name: Option[*ffi.CVoid] pub methodUserdata: Option[*ffi.CVoid] pub callFunc: Option[*ffi.CVoid] pub ptrcallFunc: Option[*ffi.CVoid] pub methodFlags: U32 pub hasReturnValue: U8 pub returnValueInfo: Option[*GDExtensionPropertyInfo] pub returnValueMetadata: I32 pub argumentCount: U32 pub argumentsInfo: Option[*GDExtensionPropertyInfo] pub argumentsMetadata: Option[*I32] pub defaultArgumentCount: U32 pub defaultArguments: Option[*ffi.CVoid] }` — C ABI layout matching `GDExtensionClassMethodInfo` in `gdextension_interface.h`.
+- `pub struct GDExtensionClassCreationInfo2 { pub isVirtual: U8 pub isAbstract: U8 pub isExposed: U8 pub setFunc: Option[*ffi.CVoid] pub getFunc: Option[*ffi.CVoid] pub getPropertyListFunc: Option[*ffi.CVoid] pub freePropertyListFunc: Option[*ffi.CVoid] pub propertyCanRevertFunc: Option[*ffi.CVoid] pub propertyGetRevertFunc: Option[*ffi.CVoid] pub validatePropertyFunc: Option[*ffi.CVoid] pub notificationFunc: Option[*ffi.CVoid] pub toStringFunc: Option[*ffi.CVoid] pub referenceFunc: Option[*ffi.CVoid] pub unreferenceFunc: Option[*ffi.CVoid] pub createInstanceFunc: Option[*ffi.CVoid] pub freeInstanceFunc: Option[*ffi.CVoid] pub recreateInstanceFunc: Option[*ffi.CVoid] pub getVirtualFunc: Option[*ffi.CVoid] pub getVirtualCallDataFunc: Option[*ffi.CVoid] pub callVirtualWithDataFunc: Option[*ffi.CVoid] pub getRidFunc: Option[*ffi.CVoid] pub classUserdata: Option[*ffi.CVoid] }` — C ABI layout matching `GDExtensionClassCreationInfo2` in Godot 4.2/4.3/4.4 `gdextension_interface.h`.
+- `pub struct GDExtensionInterface { pub getProcAddress: Option[ffi.CFunc[Func(*U8)->Option[*ffi.CVoid]]] pub library: Option[*ffi.CVoid] }` — Wrapper over Godot's `GDExtensionInterfaceGetProcAddress` callback and `GDExtensionClassLibraryPtr`.
+- `pub fun GDExtensionInterface.New(getProcAddress: Option[ffi.CFunc[Func(*U8)->Option[*ffi.CVoid]]], library: Option[*ffi.CVoid]) -> GDExtensionInterface`
+- `pub fun GDExtensionInterface.Proc(self, name: String) -> Option[*ffi.CVoid]` — Resolves a Godot GDExtension C interface function pointer by name.
+- `pub fun GDExtensionInterface.HasProc(self, name: String) -> Bool` — Returns `true` if the Godot host exposes the requested GDExtension interface symbol.
+- `pub fun PopulateInitialization(init: *GDExtensionInitialization, minLevel: GDExtensionInitializationLevel, initialize: Option[ffi.CFunc[Func(Option[*ffi.CVoid],I32)->Unit]], deinitialize: Option[ffi.CFunc[Func(Option[*ffi.CVoid],I32)->Unit]]) -> U8` — Populates a `GDExtensionInitialization` out-struct inside an `@Export` GDExtension entry symbol.
+- `pub struct RegisteredMethod { pub name: String pub paramTypes: List[GDExtensionVariantType] pub returnType: GDExtensionVariantType pub flags: U32 }` — Metadata for a registered GDExtension class method.
+- `pub fun RegisteredMethod.New(name: String, paramTypes: List[GDExtensionVariantType], returnType: GDExtensionVariantType) -> RegisteredMethod`
+- `pub struct RegisteredProperty { pub name: String pub typ: GDExtensionVariantType pub getter: String pub setter: String pub hint: U32 pub hintString: String pub usage: U32 }` — Metadata for a registered GDExtension exported property.
+- `pub fun RegisteredProperty.New(name: String, typ: GDExtensionVariantType, getter: String, setter: String) -> RegisteredProperty`
+- `pub fun RegisteredProperty.WithHint(self, hint: U32, hintString: String) -> RegisteredProperty`
+- `pub struct RegisteredSignal { pub name: String pub paramNames: List[String] pub paramTypes: List[GDExtensionVariantType] }` — Metadata for a registered GDExtension signal.
+- `pub fun RegisteredSignal.New(name: String, paramNames: List[String], paramTypes: List[GDExtensionVariantType]) -> RegisteredSignal`
+- `pub struct RegisteredClass { pub name: String pub baseClass: String pub isTool: Bool pub methods: List[RegisteredMethod] pub properties: List[RegisteredProperty] pub signals: List[RegisteredSignal] }` — Metadata for a registered GDExtension class and all of its bound members.
+- `pub struct LifecycleHook { pub level: GDExtensionInitializationLevel pub name: String pub onInit: Option[Func()->Unit] pub onDeinit: Option[Func()->Unit] }` — Lifecycle callback entry executed during `InitializeLevel` / `DeinitializeLevel`.
+- `pub struct ExtensionRegistry { pub entrySymbol: String pub classes: List[RegisteredClass] pub hooks: List[LifecycleHook] pub initializedLevels: List[GDExtensionInitializationLevel] pub lifecycleLog: List[String] }` — Headless-testable runtime registry for Godot 4 GDExtension classes, methods, properties, signals, and lifecycle stages.
+- `pub fun ExtensionRegistry.New(entrySymbol: String) -> ExtensionRegistry` — Creates a new empty `ExtensionRegistry` bound to `entrySymbol`.
+- `pub fun ExtensionRegistry.RegisterClass(var self, name: String, baseClass: String) -> Result[Unit,String]` — Registers a GDExtension class inheriting from `baseClass`.
+- `pub fun ExtensionRegistry.RegisterClassWithOptions(var self, name: String, baseClass: String, isTool: Bool) -> Result[Unit,String]` — Registers a GDExtension class with explicit `isTool` flag.
+- `pub fun ExtensionRegistry.RegisterMethod(var self, className: String, method: RegisteredMethod) -> Result[Unit,String]` — Registers a method on an already-registered class `className`.
+- `pub fun ExtensionRegistry.RegisterProperty(var self, className: String, prop: RegisteredProperty) -> Result[Unit,String]` — Registers a property on an already-registered class `className`.
+- `pub fun ExtensionRegistry.RegisterSignal(var self, className: String, sig: RegisteredSignal) -> Result[Unit,String]` — Registers a signal on an already-registered class `className`.
+- `pub fun ExtensionRegistry.OnLevel(var self, level: GDExtensionInitializationLevel, name: String, onInit: Option[Func()->Unit], onDeinit: Option[Func()->Unit])` — Registers `onInit` and `onDeinit` lifecycle hooks for `level`.
+- `pub fun ExtensionRegistry.InitializeLevel(var self, level: GDExtensionInitializationLevel)` — Runs all `onInit` hooks registered for `level` in registration order.
+- `pub fun ExtensionRegistry.DeinitializeLevel(var self, level: GDExtensionInitializationLevel)` — Runs all `onDeinit` hooks registered for `level` in reverse registration order.
+- `pub fun ExtensionRegistry.InitializeAll(var self)` — Runs initialization through all 4 Godot stages (`Core -> Servers -> Scene -> Editor`).
+- `pub fun ExtensionRegistry.DeinitializeAll(var self)` — Runs teardown in reverse Godot stage order (`Editor -> Scene -> Servers -> Core`).
+- `pub fun ExtensionRegistry.FindClass(self, name: String) -> Option[RegisteredClass]` — Finds a registered class by name.
+- `pub fun ExtensionRegistry.ClassCount(self) -> I64`
+- `pub fun ExtensionRegistry.TotalMethods(self) -> I64`
+- `pub fun ExtensionRegistry.TotalProperties(self) -> I64`
+- `pub fun ExtensionRegistry.TotalSignals(self) -> I64`
+- `pub struct GeneratedGodotBundle { pub bindingsFileName: String pub manifestFileName: String pub bindingsLin: String pub manifest: String pub schema: GodotSchema }` — Generated Godot 4 GDExtension bundle containing Lin registration boilerplate, `.gdextension` manifest, and schema.
+- `pub fun GenerateFromSchema(schema: GodotSchema, opts: GeneratorOptions) -> GeneratedGodotBundle` — Generates Lin GDExtension bindings and `.gdextension` manifest from a parsed `GodotSchema`.
+- `pub fun Generate(snap: gen.Snapshot, opts: GeneratorOptions) -> GeneratedGodotBundle` — Extracts a `GodotSchema` from a `std.gen.Snapshot` and generates bindings + `.gdextension` manifest.
+- `pub fun GenerateFromJson(snapshotJson: String, opts: GeneratorOptions) -> Result[GeneratedGodotBundle,String]` — Parses a `std.gen` semantic snapshot JSON string and generates bindings + `.gdextension` manifest.
+- `pub fun GenerateFromSource(fileName: String, src: String, opts: GeneratorOptions) -> GeneratedGodotBundle` — Parses Lin source directly and generates bindings + `.gdextension` manifest.
+- `pub fun BuildGenOutput(snap: gen.Snapshot, opts: GeneratorOptions) -> gen.GenOutput` — Packages generated Lin bindings, `.gdextension` manifest, and source-mapped diagnostics into a `std.gen.GenOutput`.
+- `pub fun RunInput(inp: gen.GenInput, opts: GeneratorOptions) -> I64` — Executes the Godot GDExtension generator against an explicit `std.gen.GenInput` context,
+- `pub fun RunCliWithOptions(defaultOpts: GeneratorOptions) -> I64` — Entrypoint helper for `lin.toml` `[[generators]]` (`phase = "sem"`) with custom default `GeneratorOptions`.
+- `pub fun RunCli() -> I64` — Standard `pub fun Main() -> I64 { godot.RunCli() }` entrypoint for `lin.toml` `[[generators]]`.
+- `pub fun RunGenerator() -> I64` — Alias for `RunCli()` matching `lin-community` `std.gen` generator conventions.
+- `pub struct GodotClass { pub base: String pub tool: Bool pub icon: String }` — Marks a Lin struct as a Godot 4 GDExtension class inheriting from `base` (e.g. `"Node2D"`, `"Node3D"`, `"CharacterBody2D"`).
+- `pub struct GodotMethod { pub name: String pub owner: String }` — Marks a method or function to be bound on a `@GodotClass` in Godot's `ClassDB`.
+- `pub struct GodotExport { pub name: String pub hint: String pub hintString: String }` — Exposes a field on a `@GodotClass` struct as an inspector-editable Godot property.
+- `pub struct GodotSignal { pub name: String pub params: String pub owner: String }` — Declares a Godot signal emitted by a `@GodotClass` (attachable to the class struct, a field, or a helper function).
+- `pub struct GodotParamSpec { pub name: String pub linType: String pub variantType: GDExtensionVariantType }` — Typed parameter descriptor for a bound Godot method or signal.
+- `pub struct GodotMethodSpec { pub className: String pub linFuncName: String pub godotName: String pub isMethod: Bool pub params: List[GodotParamSpec] pub retLinType: String pub retVariantType: GDExtensionVariantType pub file: String pub line: I64 }` — Bound method specification extracted from `@GodotMethod`.
+- `pub struct GodotExportSpec { pub name: String pub godotName: String pub linType: String pub variantType: GDExtensionVariantType pub hint: String pub hintString: String pub line: I64 }` — Bound exported property specification extracted from `@GodotExport`.
+- `pub struct GodotSignalSpec { pub className: String pub name: String pub params: List[GodotParamSpec] pub file: String pub line: I64 }` — Bound signal specification extracted from `@GodotSignal`.
+- `pub struct GodotClassSpec { pub name: String pub baseClass: String pub isTool: Bool pub icon: String pub file: String pub line: I64 pub exports: List[GodotExportSpec] pub methods: List[GodotMethodSpec] pub signals: List[GodotSignalSpec] }` — Complete extracted specification of a single `@GodotClass`.
+- `pub struct GodotSchema { pub classes: List[GodotClassSpec] pub diagnostics: List[gen.GenDiagnostic] }` — Extracted and validated schema ready for Lin GDExtension binding and `.gdextension` manifest generation.
+- `pub fun GodotSchema.New() -> GodotSchema`
+- `pub fun GodotSchema.HasErrors(self) -> Bool`
+- `pub fun GodotSchema.FindClass(self, name: String) -> Option[GodotClassSpec]`
+- `pub enum GodotRegistrationBackend { ClassDB Headless }` — Selects how generated `InitializeLevel` / `DeinitializeLevel` callbacks register Godot bindings.
+- `pub struct GeneratorOptions { pub entrySymbol: String pub compatibilityMinimum: String pub reloadable: Bool pub libName: String pub binDir: String pub bindingsOutFile: String pub manifestOutFile: String pub godotImportAlias: String pub minInitLevel: GDExtensionInitializationLevel pub emitBanner: Bool pub registrationBackend: GodotRegistrationBackend }` — Configuration controlling Lin GDExtension binding and `.gdextension` manifest generation.
+- `pub fun GeneratorOptions.Default() -> GeneratorOptions`
+- `pub fun GeneratorOptions.EffectiveBindingsFileName(self) -> String`
+- `pub fun GeneratorOptions.EffectiveManifestFileName(self) -> String`
+- `pub fun ToSnakeCase(raw: String) -> String` — Converts `PascalCase` or `camelCase` identifiers to Godot `snake_case` (e.g. `TakeDamage` -> `take_damage`).
+- `pub fun LinTypeToVariantType(linType: String) -> Option[GDExtensionVariantType]` — Maps a Lin type expression into the corresponding `GDExtensionVariantType`, or `.None` if unsupported.
+- `pub fun ExtractSchema(snap: gen.Snapshot, opts: GeneratorOptions) -> GodotSchema` — Extracts and validates a `GodotSchema` from a `std.gen.Snapshot`.
+- `pub fun ExtractSchemaFromJson(snapshotJson: String, opts: GeneratorOptions) -> Result[GodotSchema,String]` — Parses a `std.gen` semantic snapshot JSON string and extracts a validated `GodotSchema`.
+- `pub fun ExtractSchemaFromSource(fileName: String, src: String, opts: GeneratorOptions) -> GodotSchema` — Parses `@GodotClass`, `@GodotExport`, `@GodotMethod`, and `@GodotSignal` annotations directly from Lin source text.
+- `pub struct Vector2 { pub x: F32 pub y: F32 }` — 2D single-precision floating-point vector matching Godot 4 `Vector2` (8 bytes).
+- `pub fun Vector2.New(x: F32, y: F32) -> Vector2`
+- `pub fun Vector2.Zero() -> Vector2`
+- `pub fun Vector2.One() -> Vector2`
+- `pub fun Vector2.Right() -> Vector2`
+- `pub fun Vector2.Up() -> Vector2`
+- `pub fun Vector2.Add(self, other: Vector2) -> Vector2`
+- `pub fun Vector2.Sub(self, other: Vector2) -> Vector2`
+- `pub fun Vector2.Scale(self, s: F32) -> Vector2`
+- `pub fun Vector2.Dot(self, other: Vector2) -> F32`
+- `pub fun Vector2.Cross(self, other: Vector2) -> F32`
+- `pub fun Vector2.LengthSquared(self) -> F32`
+- `pub fun Vector2.Length(self) -> F32`
+- `pub fun Vector2.Normalized(self) -> Vector2`
+- `pub fun Vector2.DistanceTo(self, other: Vector2) -> F32`
+- `pub fun Vector2.Lerp(self, to: Vector2, weight: F32) -> Vector2`
+- `pub fun Vector2.ToString(self) -> String`
+- `pub struct Vector3 { pub x: F32 pub y: F32 pub z: F32 }` — 3D single-precision floating-point vector matching Godot 4 `Vector3` (12 bytes).
+- `pub fun Vector3.New(x: F32, y: F32, z: F32) -> Vector3`
+- `pub fun Vector3.Zero() -> Vector3`
+- `pub fun Vector3.One() -> Vector3`
+- `pub fun Vector3.Up() -> Vector3`
+- `pub fun Vector3.Right() -> Vector3`
+- `pub fun Vector3.Forward() -> Vector3`
+- `pub fun Vector3.Add(self, other: Vector3) -> Vector3`
+- `pub fun Vector3.Sub(self, other: Vector3) -> Vector3`
+- `pub fun Vector3.Scale(self, s: F32) -> Vector3`
+- `pub fun Vector3.Dot(self, other: Vector3) -> F32`
+- `pub fun Vector3.Cross(self, other: Vector3) -> Vector3`
+- `pub fun Vector3.LengthSquared(self) -> F32`
+- `pub fun Vector3.Length(self) -> F32`
+- `pub fun Vector3.Normalized(self) -> Vector3`
+- `pub fun Vector3.DistanceTo(self, other: Vector3) -> F32`
+- `pub fun Vector3.Lerp(self, to: Vector3, weight: F32) -> Vector3`
+- `pub fun Vector3.ToString(self) -> String`
+- `pub struct Color { pub r: F32 pub g: F32 pub b: F32 pub a: F32 }` — Linear RGBA floating-point color matching Godot 4 `Color` (16 bytes).
+- `pub fun Color.Rgba(r: F32, g: F32, b: F32, a: F32) -> Color`
+- `pub fun Color.Rgb(r: F32, g: F32, b: F32) -> Color`
+- `pub fun Color.White() -> Color`
+- `pub fun Color.Black() -> Color`
+- `pub fun Color.Red() -> Color`
+- `pub fun Color.Green() -> Color`
+- `pub fun Color.Blue() -> Color`
+- `pub fun Color.Transparent() -> Color`
+- `pub fun Color.Lerp(self, to: Color, weight: F32) -> Color`
+- `pub fun Color.ToHex(self) -> String` — Formats this color as `#rrggbbaa`.
+- `pub fun Color.ToString(self) -> String`
+- `pub struct Transform2D { pub x: Vector2 pub y: Vector2 pub origin: Vector2 }` — 2x3 affine transformation matrix matching Godot 4 `Transform2D` (3 `Vector2` columns: `x`, `y`, `origin`, 24 bytes).
+- `pub fun Transform2D.Identity() -> Transform2D`
+- `pub fun Transform2D.FromRotationOrigin(angleRad: F64, origin: Vector2) -> Transform2D`
+- `pub fun Transform2D.FromScaleOrigin(scale: Vector2, origin: Vector2) -> Transform2D`
+- `pub fun Transform2D.Translated(self, offset: Vector2) -> Transform2D`
+- `pub fun Transform2D.BasisXform(self, v: Vector2) -> Vector2` — Transforms vector `v` by the 2x2 basis only (ignoring translation).
+- `pub fun Transform2D.Xform(self, v: Vector2) -> Vector2` — Transforms point `v` by this affine matrix (`basis * v + origin`).
+- `pub fun Transform2D.Mul(self, other: Transform2D) -> Transform2D` — Composes two 2D transforms (`self * other`).
+- `pub fun Transform2D.Determinant(self) -> F32`
+- `pub struct StringName { pub value: String pub hash: U64 }` — Interned-style Godot identifier with cached 64-bit hash (`StringName`).
+- `pub fun StringName.New(name: String) -> StringName`
+- `pub fun StringName.Empty() -> StringName`
+- `pub fun StringName.IsEmpty(self) -> Bool`
+- `pub fun StringName.Equals(self, other: StringName) -> Bool`
+- `pub fun StringName.ToString(self) -> String`
+- `pub struct VariantConversion { pub linType: String pub variantType: GDExtensionVariantType }` — Table entry mapping a Lin type name to its Godot `GDExtensionVariantType`.
+- `pub fun VariantConversion.New(linType: String, variantType: GDExtensionVariantType) -> VariantConversion` — Creates a new conversion table entry.
+- `pub fun VariantConversionTable() -> List[VariantConversion]` — Returns a copy of the canonical Lin -> Godot variant conversion table.
+- `pub fun VariantTypeFromLinTable(shortType: String) -> Option[GDExtensionVariantType]` — Looks up `shortType` in the cached conversion table, returning its Godot
+- `pub enum Variant { Nil Bool(Bool) Int(I64) Float(F64) String(String) Vector2(Vector2) Vector3(Vector3) Transform2D(Transform2D) Color(Color) StringName(StringName) ObjectId(U64) Array(List[Variant]) }` — Idiomatic Lin tagged union representing Godot 4 `Variant` values.
+- `pub fun Variant.VariantType(self) -> GDExtensionVariantType` — Returns the corresponding `GDExtensionVariantType` enum tag.
+- `pub fun Variant.IsNil(self) -> Bool`
+- `pub fun Variant.AsBool(self) -> Option[Bool]`
+- `pub fun Variant.AsInt(self) -> Option[I64]`
+- `pub fun Variant.AsFloat(self) -> Option[F64]`
+- `pub fun Variant.AsString(self) -> Option[String]`
+- `pub fun Variant.AsVector2(self) -> Option[Vector2]`
+- `pub fun Variant.AsVector3(self) -> Option[Vector3]`
+- `pub fun Variant.AsTransform2D(self) -> Option[Transform2D]`
+- `pub fun Variant.AsColor(self) -> Option[Color]`
+- `pub fun Variant.AsStringName(self) -> Option[StringName]`
+- `pub fun Variant.AsObjectId(self) -> Option[U64]`
+- `pub fun Variant.AsArray(self) -> Option[List[Variant]]`
+- `pub fun Variant.ToString(self) -> String`
+
