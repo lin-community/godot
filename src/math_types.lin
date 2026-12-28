@@ -288,15 +288,17 @@ def Color {
 	}
 
 	/// Formats this color as `#rrggbbaa`.
-
 	pub fun ToHex(self) -> String {
-		let sb = StringBuilder.New()
-		sb.AppendByte(b'#')
-		AppendHexByteLower(sb, ClampUnitByte(self.r))
-		AppendHexByteLower(sb, ClampUnitByte(self.g))
-		AppendHexByteLower(sb, ClampUnitByte(self.b))
-		AppendHexByteLower(sb, ClampUnitByte(self.a))
-		sb.Build()
+		let digits = b"0123456789abcdef"
+		let r = ClampUnitByte(self.r) as I64
+		let g = ClampUnitByte(self.g) as I64
+		let b = ClampUnitByte(self.b) as I64
+		let a = ClampUnitByte(self.a) as I64
+		let buf: Array[U8, 9] = [
+			b'#', digits[(r >> 4) & 15], digits[r & 15], digits[(g >> 4) & 15], digits[g & 15],
+			digits[(b >> 4) & 15], digits[b & 15], digits[(a >> 4) & 15], digits[a & 15],
+		]
+		String.FromBytes(buf.AsSlice())
 	}
 }
 
