@@ -63,7 +63,9 @@ def Vector2 {
 
 	pub fun Normalized(self) -> Vector2 {
 		let len = self.Length()
-		if len == 0.0 as F32 { return Vector2.Zero() }
+		if len == 0.0 as F32 {
+			return Vector2.Zero()
+		}
 		Vector2{ x: self.x / len; y: self.y / len }
 	}
 
@@ -160,7 +162,9 @@ def Vector3 {
 
 	pub fun Normalized(self) -> Vector3 {
 		let len = self.Length()
-		if len == 0.0 as F32 { return Vector3.Zero() }
+		if len == 0.0 as F32 {
+			return Vector3.Zero()
+		}
 		Vector3{ x: self.x / len; y: self.y / len; z: self.z / len }
 	}
 
@@ -218,7 +222,7 @@ fun ByteToHexLower(b: U8) -> String {
 	let digits = "0123456789abcdef"
 	let v = b as I64
 	let sb = StringBuilder.New()
-	sb.AppendByte(digits.ByteAt(v >> 4 & 15))
+	sb.AppendByte(digits.ByteAt((v >> 4) & 15))
 	sb.AppendByte(digits.ByteAt(v & 15))
 	sb.Build()
 }
@@ -227,7 +231,7 @@ fun ByteToHexLower(b: U8) -> String {
 fun AppendHexByteLower(sb: StringBuilder, b: U8) {
 	let digits = "0123456789abcdef"
 	let v = b as I64
-	sb.AppendByte(digits.ByteAt(v >> 4 & 15))
+	sb.AppendByte(digits.ByteAt((v >> 4) & 15))
 	sb.AppendByte(digits.ByteAt(v & 15))
 }
 

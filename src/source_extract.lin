@@ -9,7 +9,7 @@ pub fun ExtractSchemaFromSource(fileName: String, src: String, opts: GeneratorOp
 		.Ok(snap) => ExtractSchema(snap, opts)
 		.Err(e) => {
 			let schema = GodotSchema.New()
-			schema.diagnostics.Push(gen.GenDiagnostic{
+			schema.diagnostics.Push(gen.Diagnostic{
 				severity: .Error
 				file: e.file
 				line: e.line

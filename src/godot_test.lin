@@ -2,7 +2,7 @@
 
 import core.ffi
 import core.math
-import std.alloc
+import core.alloc
 import std.ffi as sffi
 import std.fs
 import std.gen
@@ -53,8 +53,7 @@ fun StubProcLookup(_name: *U8) -> ?*ffi.CVoid {
 	.None
 }
 
-fun StubInitCb(_userdata: ?*ffi.CVoid, _level: I32) {
-}
+fun StubInitCb(_userdata: ?*ffi.CVoid, _level: I32) {}
 
 fun RunCommand(program: String, args: List[String]) -> I64 {
 	var cmd = process.Command.New(program)
@@ -80,22 +79,36 @@ fun FindLocalLinBinary() -> String {
 	let isWin = os.HostOs() == "windows"
 	let binName = if isWin { "lin.exe" } else { "lin" }
 	let envBin = os.Env("LIN_BIN").Trim()
-	if envBin.Len() > 0 && fs.Exists(envBin) { return envBin }
+	if envBin.Len() > 0 && fs.Exists(envBin) {
+		return envBin
+	}
 	let linHome = os.Env("LIN_HOME").Trim()
 	if linHome.Len() > 0 {
 		let p = linHome + "/bin/" + binName
-		if fs.Exists(p) { return p }
+		if fs.Exists(p) {
+			return p
+		}
 		let p2 = linHome + "/.lin/bin/" + binName
-		if fs.Exists(p2) { return p2 }
+		if fs.Exists(p2) {
+			return p2
+		}
 	}
-	if fs.Exists("./lin/.lin/bin/" + binName) { return "./lin/.lin/bin/" + binName }
+	if fs.Exists("./lin/.lin/bin/" + binName) {
+		return "./lin/.lin/bin/" + binName
+	}
 	if fs.Exists("../lin/.lin/bin/" + binName) {
 		return "../lin/.lin/bin/" + binName
 	}
-	let home = if isWin { os.Env("USERPROFILE").Trim() } else { os.Env("HOME").Trim() }
+	let home = if isWin {
+		os.Env("USERPROFILE").Trim()
+	} else {
+		os.Env("HOME").Trim()
+	}
 	if home.Len() > 0 {
 		let hp = home + "/.lin/bin/" + binName
-		if fs.Exists(hp) { return hp }
+		if fs.Exists(hp) {
+			return hp
+		}
 	}
 	""
 }
@@ -113,7 +126,9 @@ fun FreeStubLib(lib: *ffi.CVoid) {
 }
 
 fun FindLocalPkgDir() -> String {
-	if fs.Exists("./lin.toml") && fs.Exists("./src/gdextension.lin") { return "." }
+	if fs.Exists("./lin.toml") && fs.Exists("./src/gdextension.lin") {
+		return "."
+	}
 	if fs.Exists("./godot/lin.toml") && fs.Exists("./godot/src/gdextension.lin") {
 		return "./godot"
 	}
@@ -127,6 +142,21 @@ fun SeedLockfile(pkgDir: String, dstDir: String) {
 }
 
 fun RelPathFromDir(fromDir: String, targetDir: String) -> String {
+	let cleanTarget = if targetDir.StartsWith("./") {
+		targetDir.Slice(2, targetDir.Len())
+	} else {
+		targetDir
+	}
+	if fromDir.StartsWith("/") {
+		if targetDir.StartsWith("/") {
+			return targetDir
+		}
+		let cwd = os.Cwd().Ok() ?? "."
+		if cleanTarget == "" || cleanTarget == "." {
+			return cwd
+		}
+		return cwd + "/" + cleanTarget
+	}
 	let sb = StringBuilder.New()
 	var segCount: I64 = 0
 	for seg in fromDir.Split("/") {
@@ -138,7 +168,6 @@ fun RelPathFromDir(fromDir: String, targetDir: String) -> String {
 			segCount += 1
 		}
 	}
-	let cleanTarget = if targetDir.StartsWith("./") { targetDir.Slice(2, targetDir.Len()) } else { targetDir }
 	if cleanTarget != "" && cleanTarget != "." {
 		if segCount > 0 {
 			sb.Append("/")
@@ -319,14 +348,22 @@ fun StubPropInfoSummary(info: *GDExtensionPropertyInfo) -> String {
 	let hint = unsafe info.hint
 	let hintStr = StubNameOf(unsafe info.hintString)
 	let usage = unsafe info.usage
-	propName + ":" + (typCode as I64).ToString() + ":" + className + ":h" + (hint as I64).ToString() + ":" + hintStr + ":u" + (usage as I64).ToString()
+	propName + ":" + (typCode as I64).ToString() + ":" + className + ":h" +
+		(hint as I64).ToString() + ":" + hintStr + ":u" + (usage as I64).ToString()
 }
 
-fun StubRegisterClass(library: ?*ffi.CVoid, className: ?*ffi.CVoid, parentName: ?*ffi.CVoid, info: *GDExtensionClassCreationInfo2) {
+fun StubRegisterClass(
+	library: ?*ffi.CVoid,
+	className: ?*ffi.CVoid,
+	parentName: ?*ffi.CVoid,
+	info: *GDExtensionClassCreationInfo2,
+) {
 	let isExposed = unsafe info.isExposed
 	let isVirtual = unsafe info.isVirtual
 	let isAbstract = unsafe info.isAbstract
-	StubLogLine("class|" + StubNameOf(className) + "|" + StubNameOf(parentName) + "|exposed=" + (isExposed as I64).ToString() + "|virtual=" + (isVirtual as I64).ToString() + "|abstract=" + (isAbstract as I64).ToString() + "|lib=" + StubLibTag(library))
+	StubLogLine("class|" + StubNameOf(className) + "|" + StubNameOf(parentName) + "|exposed=" +
+		(isExposed as I64).ToString() + "|virtual=" + (isVirtual as I64).ToString() + "|abstract=" +
+		(isAbstract as I64).ToString() + "|lib=" + StubLibTag(library))
 }
 
 fun StubRegisterMethod(library: ?*ffi.CVoid, className: ?*ffi.CVoid, info: *GDExtensionClassMethodInfo) {
@@ -334,7 +371,8 @@ fun StubRegisterMethod(library: ?*ffi.CVoid, className: ?*ffi.CVoid, info: *GDEx
 	let flags = unsafe info.methodFlags
 	let hasRet = unsafe info.hasReturnValue
 	let argc = unsafe info.argumentCount
-	var line = "method|" + StubNameOf(className) + "|" + methodName + "|flags=" + (flags as I64).ToString() + "|hasRet=" + (hasRet as I64).ToString()
+	var line = "method|" + StubNameOf(className) + "|" + methodName + "|flags=" +
+		(flags as I64).ToString() + "|hasRet=" + (hasRet as I64).ToString()
 	if hasRet != 0u8 {
 		match unsafe info.returnValueInfo {
 			.Some(retPtr) => {
@@ -388,16 +426,31 @@ fun StubRegisterMethod(library: ?*ffi.CVoid, className: ?*ffi.CVoid, info: *GDEx
 	StubLogLine(line + "|lib=" + StubLibTag(library))
 }
 
-fun StubRegisterProperty(library: ?*ffi.CVoid, className: ?*ffi.CVoid, info: *GDExtensionPropertyInfo, setter: ?*ffi.CVoid, getter: ?*ffi.CVoid) {
+fun StubRegisterProperty(
+	library: ?*ffi.CVoid,
+	className: ?*ffi.CVoid,
+	info: *GDExtensionPropertyInfo,
+	setter: ?*ffi.CVoid,
+	getter: ?*ffi.CVoid,
+) {
 	let propName = StubNameOf(unsafe info.name)
 	let typCode = unsafe info.typ
 	let hint = unsafe info.hint
 	let hintStr = StubNameOf(unsafe info.hintString)
 	let usage = unsafe info.usage
-	StubLogLine("property|" + StubNameOf(className) + "|" + propName + "|type=" + (typCode as I64).ToString() + "|hint=" + (hint as I64).ToString() + "|hintString=" + hintStr + "|usage=" + (usage as I64).ToString() + "|setter=" + StubNameOf(setter) + "|getter=" + StubNameOf(getter) + "|lib=" + StubLibTag(library))
+	StubLogLine("property|" + StubNameOf(className) + "|" + propName + "|type=" +
+		(typCode as I64).ToString() + "|hint=" + (hint as I64).ToString() + "|hintString=" +
+		hintStr + "|usage=" + (usage as I64).ToString() + "|setter=" + StubNameOf(setter) +
+		"|getter=" + StubNameOf(getter) + "|lib=" + StubLibTag(library))
 }
 
-fun StubRegisterSignal(library: ?*ffi.CVoid, className: ?*ffi.CVoid, signalName: ?*ffi.CVoid, argsInfo: ?*GDExtensionPropertyInfo, count: I64) {
+fun StubRegisterSignal(
+	library: ?*ffi.CVoid,
+	className: ?*ffi.CVoid,
+	signalName: ?*ffi.CVoid,
+	argsInfo: ?*GDExtensionPropertyInfo,
+	count: I64,
+) {
 	var line = "signal|" + StubNameOf(className) + "|" + StubNameOf(signalName) + "|argc=" + count.ToString()
 	match argsInfo {
 		.Some(argsPtr) => {
@@ -423,7 +476,9 @@ fun StubUnregisterClass(library: ?*ffi.CVoid, className: ?*ffi.CVoid) {
 fun StubClassDbProcLookup(namePtr: *U8) -> ?*ffi.CVoid {
 	let name = unsafe sffi.StringFromC(namePtr)
 	unsafe {
-		if name == gStubSkipProc { return .None }
+		if name == gStubSkipProc {
+			return .None
+		}
 	}
 	if name == GDEXTENSION_PROC_STRING_NAME_NEW_UTF8 {
 		unsafe {
@@ -495,7 +550,10 @@ fun TestClassDBRegistrationWithStubProcTable(t: ^testing.Test) {
 	var reg = ExtensionRegistry.New("stub_ext")
 	t.Assert(reg.RegisterClassWithOptions("AlphaChild", "ZetaBase", false).Ok() != .None)
 	t.Assert(reg.RegisterClassWithOptions("ZetaBase", "Node2D", true).Ok() != .None)
-	t.Assert(reg.RegisterProperty("ZetaBase", RegisteredProperty.New("speed", .Float, "get_speed", "set_speed").WithHint(1u32, "0,1000,1")).Ok() != .None)
+	t.Assert(reg.RegisterProperty(
+		"ZetaBase",
+		RegisteredProperty.New("speed", .Float, "get_speed", "set_speed").WithHint(1u32, "0,1000,1"),
+	).Ok() != .None)
 	t.Assert(reg.RegisterMethod("ZetaBase", RegisteredMethod.New("take_damage", [.Int], .Int)).Ok() != .None)
 	t.Assert(reg.RegisterSignal("ZetaBase", RegisteredSignal.New("health_changed", ["hp"], [.Int])).Ok() != .None)
 
@@ -506,8 +564,14 @@ fun TestClassDBRegistrationWithStubProcTable(t: ^testing.Test) {
 
 	t.Equal(StubLogCount(), 5)
 	t.Equal(StubLogAt(0), "class|ZetaBase|Node2D|exposed=1|virtual=0|abstract=0|lib=ok")
-	t.Equal(StubLogAt(1), "method|ZetaBase|take_damage|flags=1|hasRet=1|ret=return:2::h0::u6|argc=1|arg0=arg0:2::h0::u6|lib=ok")
-	t.Equal(StubLogAt(2), "property|ZetaBase|speed|type=3|hint=1|hintString=0,1000,1|usage=6|setter=set_speed|getter=get_speed|lib=ok")
+	t.Equal(
+		StubLogAt(1),
+		"method|ZetaBase|take_damage|flags=1|hasRet=1|ret=return:2::h0::u6|argc=1|arg0=arg0:2::h0::u6|lib=ok",
+	)
+	t.Equal(
+		StubLogAt(2),
+		"property|ZetaBase|speed|type=3|hint=1|hintString=0,1000,1|usage=6|setter=set_speed|getter=get_speed|lib=ok",
+	)
 	t.Equal(StubLogAt(3), "signal|ZetaBase|health_changed|argc=1|arg0=hp:2::h0::u6|lib=ok")
 	t.Equal(StubLogAt(4), "class|AlphaChild|ZetaBase|exposed=1|virtual=0|abstract=0|lib=ok")
 
@@ -560,7 +624,10 @@ fun TestClassDBDestructorsAndArgumentsMetadata(t: ^testing.Test) {
 		.Err(e) => t.Assert(false, e.ToString())
 	}
 	t.Assert(unsafe gStubLastMethodMetaNonNull, "argumentsMetadata must be non-null when paramTypes.Len() > 0")
-	t.Assert(unsafe gStubLastMethodMetaAllNone, "every argumentsMetadata element must be GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE")
+	t.Assert(
+		unsafe gStubLastMethodMetaAllNone,
+		"every argumentsMetadata element must be GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE",
+	)
 	t.Equal(unsafe gStubLastMethodMetaChecked, 3)
 
 	// Zero-arg method keeps argumentsMetadata null
@@ -570,7 +637,10 @@ fun TestClassDBDestructorsAndArgumentsMetadata(t: ^testing.Test) {
 	}
 	t.Assert(!(unsafe gStubLastMethodMetaNonNull), "argumentsMetadata should be null when paramTypes.Len() == 0")
 
-	match cdb.RegisterProperty("Player", RegisteredProperty.New("speed", .Float, "get_speed", "set_speed").WithHint(1u32, "0,1000,1")) {
+	match cdb.RegisterProperty(
+		"Player",
+		RegisteredProperty.New("speed", .Float, "get_speed", "set_speed").WithHint(1u32, "0,1000,1"),
+	) {
 		.Ok(_) => {}
 		.Err(e) => t.Assert(false, e.ToString())
 	}
@@ -721,7 +791,7 @@ fun TestGeneratedBindingsClassDBAndHeadlessBackend(t: ^testing.Test) {
 	t.Assert(codeDb.Contains("if lvl == .Scene"))
 	t.Assert(codeDb.Contains("RegisterRegistry(*reg)"))
 	t.Assert(codeDb.Contains("UnregisterRegistry(*reg)"))
-	t.Assert(codeDb.Contains("reg.RegisterClassWithOptions(\"Player\", \"Node2D\", false)"))
+	t.Assert(codeDb.Contains(#"reg.RegisterClassWithOptions("Player", "Node2D", false)"#))
 
 	let headlessBundle = GenerateFromSource("src/player.lin", src, GeneratorOptions{ registrationBackend: .Headless })
 	t.Assert(!headlessBundle.schema.HasErrors())
@@ -731,7 +801,7 @@ fun TestGeneratedBindingsClassDBAndHeadlessBackend(t: ^testing.Test) {
 	t.Assert(codeHeadless.Contains("reg.InitializeLevel(lvl)"))
 	t.Assert(codeHeadless.Contains("reg.DeinitializeLevel(lvl)"))
 	t.Assert(codeHeadless.Contains("_ = getProcAddress"))
-	t.Assert(codeHeadless.Contains("reg.RegisterClassWithOptions(\"Player\", \"Node2D\", false)"))
+	t.Assert(codeHeadless.Contains(#"reg.RegisterClassWithOptions("Player", "Node2D", false)"#))
 }
 
 @Test
@@ -839,7 +909,12 @@ fun TestGdExtensionCAbiLayoutsAndPopulateInit(t: ^testing.Test) {
 	t.Assert(!iface.HasProc("classdb_register_extension_class2"))
 
 	var initStruct = GDExtensionInitialization{}
-	let ok = PopulateInitialization(unsafe &initStruct, .Scene, .Some(ffi.CFunc.Of(StubInitCb)), .Some(ffi.CFunc.Of(StubInitCb)))
+	let ok = PopulateInitialization(
+		unsafe &initStruct,
+		.Scene,
+		.Some(ffi.CFunc.Of(StubInitCb)),
+		.Some(ffi.CFunc.Of(StubInitCb)),
+	)
 	t.Assert(ok == 1u8)
 	t.Assert(initStruct.minimumInitializationLevel == GDEXTENSION_INITIALIZATION_SCENE)
 	t.Assert(initStruct.initialize != .None)
@@ -869,7 +944,8 @@ fun TestExtensionRegistryAndLifecycleOrdering(t: ^testing.Test) {
 		}
 	}
 
-	t.Assert(reg.RegisterProperty("Player", RegisteredProperty.New("speed", .Float, "get_speed", "set_speed")).Ok() != .None)
+	t.Assert(reg.RegisterProperty("Player", RegisteredProperty.New("speed", .Float, "get_speed", "set_speed"))
+		.Ok() != .None)
 	match reg.RegisterProperty("Player", RegisteredProperty.New("speed", .Float, "get_speed", "set_speed")) {
 		.Ok(_) => t.Assert(false)
 		.Err(e) => {
@@ -925,17 +1001,17 @@ fun TestGdExtensionManifestGenerationAllTargets(t: ^testing.Test) {
 	}
 	let manifest = GenerateGdExtensionManifest(opts)
 	t.Assert(manifest.Contains("[configuration]"))
-	t.Assert(manifest.Contains("entry_symbol = \"parcel_init\""))
-	t.Assert(manifest.Contains("compatibility_minimum = \"4.3\""))
+	t.Assert(manifest.Contains(#"entry_symbol = "parcel_init""#))
+	t.Assert(manifest.Contains(#"compatibility_minimum = "4.3""#))
 	t.Assert(manifest.Contains("reloadable = true"))
 	t.Assert(manifest.Contains("[libraries]"))
-	t.Assert(manifest.Contains("macos.arm64 = \"res://addons/parcel/bin/libparcel_ext.macos.arm64.dylib\""))
-	t.Assert(manifest.Contains("windows.x86_64 = \"res://addons/parcel/bin/parcel_ext.windows.x86_64.dll\""))
-	t.Assert(manifest.Contains("linux.x86_64 = \"res://addons/parcel/bin/libparcel_ext.linux.x86_64.so\""))
-	t.Assert(manifest.Contains("linux.arm64 = \"res://addons/parcel/bin/libparcel_ext.linux.arm64.so\""))
-	t.Assert(manifest.Contains("android.arm64 = \"res://addons/parcel/bin/libparcel_ext.android.arm64.so\""))
-	t.Assert(manifest.Contains("ios.arm64 = \"res://addons/parcel/bin/libparcel_ext.ios.arm64.a\""))
-	t.Assert(manifest.Contains("web.wasm32 = \"res://addons/parcel/bin/parcel_ext.web.wasm32.wasm\""))
+	t.Assert(manifest.Contains(#"macos.arm64 = "res://addons/parcel/bin/libparcel_ext.macos.arm64.dylib""#))
+	t.Assert(manifest.Contains(#"windows.x86_64 = "res://addons/parcel/bin/parcel_ext.windows.x86_64.dll""#))
+	t.Assert(manifest.Contains(#"linux.x86_64 = "res://addons/parcel/bin/libparcel_ext.linux.x86_64.so""#))
+	t.Assert(manifest.Contains(#"linux.arm64 = "res://addons/parcel/bin/libparcel_ext.linux.arm64.so""#))
+	t.Assert(manifest.Contains(#"android.arm64 = "res://addons/parcel/bin/libparcel_ext.android.arm64.so""#))
+	t.Assert(manifest.Contains(#"ios.arm64 = "res://addons/parcel/bin/libparcel_ext.ios.arm64.a""#))
+	t.Assert(manifest.Contains(#"web.wasm32 = "res://addons/parcel/bin/parcel_ext.web.wasm32.wasm""#))
 }
 
 @Test
@@ -983,13 +1059,13 @@ fun TestSnapshotAndSourceCodegenGoldens(t: ^testing.Test) {
 	let code = bundle.bindingsLin
 	t.Assert(code.Contains("import godot"))
 	t.Assert(code.Contains("import core.ffi"))
-	t.Assert(code.Contains("@Export(\"hero_gdext_init\")"))
-	t.Assert(code.Contains("reg.RegisterClassWithOptions(\"HeroNode\", \"Node2D\", true)"))
-	t.Assert(code.Contains("RegisteredProperty.New(\"move_speed\", .Float, \"get_move_speed\", \"set_move_speed\").WithHint(1u32, \"0,500,1\")"))
-	t.Assert(code.Contains("RegisteredProperty.New(\"pos\", .Vector2, \"get_pos\", \"set_pos\")"))
-	t.Assert(code.Contains("RegisteredMethod.New(\"apply_damage\", [.Int], .Bool)"))
-	t.Assert(code.Contains("RegisteredMethod.New(\"reset_hero\", [], .Nil)"))
-	t.Assert(code.Contains("RegisteredSignal.New(\"health_changed\", [\"new_health\", \"ratio\"], [.Int, .Float])"))
+	t.Assert(code.Contains(#"@Export("hero_gdext_init")"#))
+	t.Assert(code.Contains(#"reg.RegisterClassWithOptions("HeroNode", "Node2D", true)"#))
+	t.Assert(code.Contains(#"RegisteredProperty.New("move_speed", .Float, "get_move_speed", "set_move_speed").WithHint(1u32, "0,500,1")"#))
+	t.Assert(code.Contains(#"RegisteredProperty.New("pos", .Vector2, "get_pos", "set_pos")"#))
+	t.Assert(code.Contains(#"RegisteredMethod.New("apply_damage", [.Int], .Bool)"#))
+	t.Assert(code.Contains(#"RegisteredMethod.New("reset_hero", [], .Nil)"#))
+	t.Assert(code.Contains(#"RegisteredSignal.New("health_changed", ["new_health", "ratio"], [.Int, .Float])"#))
 	t.Assert(code.Contains("godot.PopulateInitialization(init, .Scene,"))
 
 	// 2. Snapshot-based extraction golden test
@@ -997,61 +1073,73 @@ fun TestSnapshotAndSourceCodegenGoldens(t: ^testing.Test) {
 		schemaVersion: 1
 		projectDir: "game"
 		modules: []
-		structs: [gen.StructInfo{
-			name: "Enemy3D"
-			modAlias: ""
-			file: "src/enemy.lin"
-			line: 4
-			vis: .Pub
-			attrs: [MakeAttr("GodotClass", [MakeNamedArg("base", "CharacterBody3D")]), MakeAttr("GodotSignal", [MakeNamedArg("name", "defeated")])]
-			typeParams: []
-			fields: [gen.FieldInfo{
-				name: "target"
-				line: 6
-				typ: "Vector3"
-				resolvedType: "Vector3"
+		structs: [
+			gen.StructInfo{
+				name: "Enemy3D"
+				modAlias: ""
+				file: "src/enemy.lin"
+				line: 4
 				vis: .Pub
-				isLet: false
-				attrs: [MakeAttr("GodotExport", [])]
-			}]
-		}]
+				attrs: [
+					MakeAttr("GodotClass", [MakeNamedArg("base", "CharacterBody3D")]),
+					MakeAttr("GodotSignal", [MakeNamedArg("name", "defeated")]),
+				]
+				typeParams: []
+				fields: [
+					gen.FieldInfo{
+						name: "target"
+						line: 6
+						typ: "Vector3"
+						resolvedType: "Vector3"
+						vis: .Pub
+						isLet: false
+						attrs: [MakeAttr("GodotExport", [])]
+					},
+				]
+			},
+		]
 		enums: []
-		functions: [gen.FuncInfo{
-			owner: "Enemy3D"
-			traitName: ""
-			name: "SetAlert"
-			modAlias: ""
-			file: "src/enemy.lin"
-			line: 12
-			vis: .Pub
-			attrs: [MakeAttr("GodotMethod", [])]
-			typeParams: []
-			params: [gen.ParamInfo{
-				name: "self"
-				typ: "Enemy3D"
-				resolvedType: "Enemy3D"
-				isVar: true
-				isSelf: true
-				isVariadic: false
-			}, gen.ParamInfo{
-				name: "active"
-				typ: "Bool"
-				resolvedType: "Bool"
-				isVar: false
-				isSelf: false
-				isVariadic: false
-			}]
-			retType: "Unit"
-			resolvedRetType: "Unit"
-		}]
+		functions: [
+			gen.FuncInfo{
+				owner: "Enemy3D"
+				traitName: ""
+				name: "SetAlert"
+				modAlias: ""
+				file: "src/enemy.lin"
+				line: 12
+				vis: .Pub
+				attrs: [MakeAttr("GodotMethod", [])]
+				typeParams: []
+				params: [
+					gen.ParamInfo{
+						name: "self"
+						typ: "Enemy3D"
+						resolvedType: "Enemy3D"
+						isVar: true
+						isSelf: true
+						isVariadic: false
+					},
+					gen.ParamInfo{
+						name: "active"
+						typ: "Bool"
+						resolvedType: "Bool"
+						isVar: false
+						isSelf: false
+						isVariadic: false
+					},
+				]
+				retType: "Unit"
+				resolvedRetType: "Unit"
+			},
+		]
 	}
 
 	let snapBundle = Generate(snap, GeneratorOptions.Default())
 	t.Assert(!snapBundle.schema.HasErrors())
-	t.Assert(snapBundle.bindingsLin.Contains("RegisterClassWithOptions(\"Enemy3D\", \"CharacterBody3D\", false)"))
-	t.Assert(snapBundle.bindingsLin.Contains("RegisteredProperty.New(\"target\", .Vector3"))
-	t.Assert(snapBundle.bindingsLin.Contains("RegisteredMethod.New(\"set_alert\", [.Bool], .Nil)"))
-	t.Assert(snapBundle.bindingsLin.Contains("RegisteredSignal.New(\"defeated\", [], [])"))
+	t.Assert(snapBundle.bindingsLin.Contains(#"RegisterClassWithOptions("Enemy3D", "CharacterBody3D", false)"#))
+	t.Assert(snapBundle.bindingsLin.Contains(#"RegisteredProperty.New("target", .Vector3"#))
+	t.Assert(snapBundle.bindingsLin.Contains(#"RegisteredMethod.New("set_alert", [.Bool], .Nil)"#))
+	t.Assert(snapBundle.bindingsLin.Contains(#"RegisteredSignal.New("defeated", [], [])"#))
 }
 
 @Test
@@ -1088,11 +1176,11 @@ fun TestDiagnosticsAndStaleFileCleanup(t: ^testing.Test) {
 	t.Assert(sawOrphan)
 
 	// RunInput stale file cleanup via .lin_gen_manifest
-	let snapJson = "{\"schemaVersion\":1,\"projectDir\":\"game\",\"modules\":[],\"structs\":[{\"name\":\"Ship\",\"modAlias\":\"\",\"file\":\"src/ship.lin\",\"line\":3,\"vis\":\"pub\",\"attrs\":[{\"name\":\"GodotClass\",\"modAlias\":\"\",\"line\":2,\"args\":[{\"name\":\"base\",\"value\":\"Node2D\"}]}],\"typeParams\":[],\"fields\":[]}],\"enums\":[],\"functions\":[]}"
+	let snapJson = #"{"schemaVersion":1,"projectDir":"game","modules":[],"structs":[{"name":"Ship","modAlias":"","file":"src/ship.lin","line":3,"vis":"pub","attrs":[{"name":"GodotClass","modAlias":"","line":2,"args":[{"name":"base","value":"Node2D"}]}],"typeParams":[],"fields":[]}],"enums":[],"functions":[]}"#
 	let tmp = t.TempDir().Replace("\\", "/")
 	let outDir = tmp + "/gen_out"
 	let diagPath = tmp + "/diag.txt"
-	let inp = gen.GenInput{
+	let inp = gen.Input{
 		phase: .Sem
 		projectDir: "."
 		outputDir: outDir
@@ -1115,7 +1203,7 @@ fun TestDiagnosticsAndStaleFileCleanup(t: ^testing.Test) {
 	t.Assert(!fs.Exists(outDir + "/old_game.gdextension"), "stale manifest file should be removed")
 
 	// Empty snapshot reports error diagnostic
-	let badInp = gen.GenInput{
+	let badInp = gen.Input{
 		phase: .Sem
 		projectDir: "."
 		outputDir: outDir
@@ -1128,7 +1216,11 @@ fun TestDiagnosticsAndStaleFileCleanup(t: ^testing.Test) {
 	t.Assert((fs.ReadText(diagPath).Ok() ?? "").Contains("error|lin.toml|1|"))
 
 	// CLI flag overrides
-	let cli = ApplyGodotEnvAndArgsOverrides(GeneratorOptions.Default(), ["gen", "--entry-symbol", "game_init", "--lib", "space_sim", "--compat", "4.4", "--bin-dir", "res://native", "--bindings-out", "bind.gen.lin", "--manifest-out", "space.gdextension", "--no-reloadable", "--no-banner", "--snapshot", "snap.json", "--out-dir", "out"])
+	let cli = ApplyGodotEnvAndArgsOverrides(GeneratorOptions.Default(), [
+		"gen", "--entry-symbol", "game_init", "--lib", "space_sim", "--compat", "4.4", "--bin-dir",
+		"res://native", "--bindings-out", "bind.gen.lin", "--manifest-out", "space.gdextension",
+		"--no-reloadable", "--no-banner", "--snapshot", "snap.json", "--out-dir", "out",
+	])
 	t.Equal(cli.opts.entrySymbol, "game_init")
 	t.Equal(cli.opts.libName, "space_sim")
 	t.Equal(cli.opts.compatibilityMinimum, "4.4")
@@ -1145,7 +1237,9 @@ fun TestDiagnosticsAndStaleFileCleanup(t: ^testing.Test) {
 fun TestEndToEndStdGenAndGeneratedLinCompilesCleanly(t: ^testing.Test) {
 	let linBin = FindLocalLinBinary()
 	let pkgDir = FindLocalPkgDir()
-	if linBin == "" || pkgDir == "" { return }
+	if linBin == "" || pkgDir == "" {
+		return
+	}
 
 	let tmp = t.TempDir().Replace("\\", "/")
 	let appDir = tmp + "/godot_e2e_app"
@@ -1166,7 +1260,10 @@ fun TestEndToEndStdGenAndGeneratedLinCompilesCleanly(t: ^testing.Test) {
 		phase = "sem"
 		entry = "godot_gen.lin"
 		output = "generated/godot"
-		""".Replace("__PKG_DIR__", relPkg)
+		""".Replace(
+		"__PKG_DIR__",
+		relPkg,
+	)
 
 	let genEntry = """
 		import godot
@@ -1210,14 +1307,14 @@ fun TestEndToEndStdGenAndGeneratedLinCompilesCleanly(t: ^testing.Test) {
 
 	let genLin = fs.ReadText(appDir + "/generated/godot/godot_bindings.gen.lin").Ok() ?? ""
 	let genManifest = fs.ReadText(appDir + "/generated/godot/demo_game.gdextension").Ok() ?? ""
-	t.Assert(genLin.Contains("@Export(\"demo_gdext_init\")"))
-	t.Assert(genLin.Contains("RegisterClassWithOptions(\"DemoPlayer\", \"Node2D\", false)"))
-	t.Assert(genLin.Contains("RegisteredProperty.New(\"speed\", .Float, \"get_speed\", \"set_speed\")"))
-	t.Assert(genLin.Contains("RegisteredMethod.New(\"add_score\", [.Int], .Int)"))
-	t.Assert(genLin.Contains("RegisteredSignal.New(\"scored\", [\"points\"], [.Int])"))
-	t.Assert(genManifest.Contains("entry_symbol = \"demo_gdext_init\""))
-	t.Assert(genManifest.Contains("macos.arm64 = \"res://bin/libdemo_game.macos.arm64.dylib\""))
-	t.Assert(genManifest.Contains("web.wasm32 = \"res://bin/demo_game.web.wasm32.wasm\""))
+	t.Assert(genLin.Contains(#"@Export("demo_gdext_init")"#))
+	t.Assert(genLin.Contains(#"RegisterClassWithOptions("DemoPlayer", "Node2D", false)"#))
+	t.Assert(genLin.Contains(#"RegisteredProperty.New("speed", .Float, "get_speed", "set_speed")"#))
+	t.Assert(genLin.Contains(#"RegisteredMethod.New("add_score", [.Int], .Int)"#))
+	t.Assert(genLin.Contains(#"RegisteredSignal.New("scored", ["points"], [.Int])"#))
+	t.Assert(genManifest.Contains(#"entry_symbol = "demo_gdext_init""#))
+	t.Assert(genManifest.Contains(#"macos.arm64 = "res://bin/libdemo_game.macos.arm64.dylib""#))
+	t.Assert(genManifest.Contains(#"web.wasm32 = "res://bin/demo_game.web.wasm32.wasm""#))
 
 	// 2. Verify the generated `godot_bindings.gen.lin` compiles cleanly with `lin check --deny-warnings`!
 	let verifyDir = tmp + "/godot_verify_gen"
@@ -1231,12 +1328,19 @@ fun TestEndToEndStdGenAndGeneratedLinCompilesCleanly(t: ^testing.Test) {
 
 		[dependencies]
 		godot = { path = "__PKG_DIR__" }
-		""".Replace("__PKG_DIR__", relPkgVerify)
+		""".Replace(
+		"__PKG_DIR__",
+		relPkgVerify,
+	)
 	t.Assert(fs.WriteText(verifyDir + "/lin.toml", verifyToml).Ok() != .None)
 	SeedLockfile(pkgDir, verifyDir)
 	t.Assert(fs.WriteText(verifyDir + "/src/godot_bindings.gen.lin", genLin).Ok() != .None)
 
-	t.Equal(RunLinCheck(linBin, verifyDir), 0, "generated godot_bindings.gen.lin must compile cleanly under lin check --deny-warnings")
+	t.Equal(
+		RunLinCheck(linBin, verifyDir),
+		0,
+		"generated godot_bindings.gen.lin must compile cleanly under lin check --deny-warnings",
+	)
 }
 
 @Test
@@ -1293,8 +1397,8 @@ fun TestCodegenGoldenDeterminismAndConversionTable(t: ^testing.Test) {
 
 	// AppendLinStringLiteral escaping golden
 	let sb = StringBuilder.New()
-	AppendLinStringLiteral(sb, "a\"b\\c\nd")
-	t.Equal(sb.Build(), "\"a\\\"b\\\\c\\nd\"")
+	AppendLinStringLiteral(sb, #"a"b\c\#nd"#)
+	t.Equal(sb.Build(), #""a\"b\\c\nd""#)
 
 	// Table-driven Lin -> Variant conversion golden
 	let table = VariantConversionTable()
@@ -1326,7 +1430,9 @@ fun TestCodegenGoldenDeterminismAndConversionTable(t: ^testing.Test) {
 fun TestGeneratedBindingsRuntimeClassDbLifecycleWithStubProcs(t: ^testing.Test) {
 	let linBin = FindLocalLinBinary()
 	let pkgDir = FindLocalPkgDir()
-	if linBin == "" || pkgDir == "" { return }
+	if linBin == "" || pkgDir == "" {
+		return
+	}
 
 	let demoSource = """
 		@GodotClass(base = "Node2D")
@@ -1343,7 +1449,11 @@ fun TestGeneratedBindingsRuntimeClassDbLifecycleWithStubProcs(t: ^testing.Test) 
 			}
 		}
 		"""
-	let bundle = GenerateFromSource("src/demo_player.lin", demoSource, GeneratorOptions{ entrySymbol: "demo_gdext_init"; libName: "demo_game" })
+	let bundle = GenerateFromSource(
+		"src/demo_player.lin",
+		demoSource,
+		GeneratorOptions{ entrySymbol: "demo_gdext_init"; libName: "demo_game" },
+	)
 	t.Assert(!bundle.schema.HasErrors())
 
 	let tmp = t.TempDir().Replace("\\", "/")
@@ -1358,7 +1468,10 @@ fun TestGeneratedBindingsRuntimeClassDbLifecycleWithStubProcs(t: ^testing.Test) 
 
 		[dependencies]
 		godot = { path = "__PKG_DIR__" }
-		""".Replace("__PKG_DIR__", relPkg)
+		""".Replace(
+		"__PKG_DIR__",
+		relPkg,
+	)
 	t.Assert(fs.WriteText(runDir + "/lin.toml", tomlSrc).Ok() != .None)
 	SeedLockfile(pkgDir, runDir)
 	t.Assert(fs.WriteText(runDir + "/src/godot_bindings.gen.lin", bundle.bindingsLin).Ok() != .None)
@@ -1368,7 +1481,7 @@ fun TestGeneratedBindingsRuntimeClassDbLifecycleWithStubProcs(t: ^testing.Test) 
 
 		import godot
 		import core.ffi
-		import std.alloc
+		import core.alloc
 		import std.ffi as sffi
 		import std.testing
 
@@ -1529,7 +1642,11 @@ fun TestGeneratedBindingsRuntimeClassDbLifecycleWithStubProcs(t: ^testing.Test) 
 		}
 		"""
 	t.Assert(fs.WriteText(runDir + "/src/mf1_runtime_test.lin", runtimeTestSrc).Ok() != .None)
-	t.Equal(RunLinTest(linBin, runDir), 0, "generated bindings must call ClassDB register/unregister via stub procs at runtime")
+	t.Equal(
+		RunLinTest(linBin, runDir),
+		0,
+		"generated bindings must call ClassDB register/unregister via stub procs at runtime",
+	)
 }
 
 @Test
@@ -1537,15 +1654,15 @@ fun TestGenKitEscapingAndSourceSnapshotDelegation(t: ^testing.Test) {
 	// Dollar-interpolation, tab, CR/LF, C0/DEL, and UTF-8 escaping via gen_kit.AppendQuotedLinString
 	let sb1 = StringBuilder.New()
 	AppendLinStringLiteral(sb1, "price=$" + "{amount}\tline1\r\nline2")
-	t.Equal(sb1.Build(), "\"price=\\$" + "{amount}\\tline1\\r\\nline2\"")
+	t.Equal(sb1.Build(), #""price=\$"# + #"{amount}\tline1\r\nline2""#)
 
 	let sb2 = StringBuilder.New()
 	AppendLinStringLiteral(sb2, "\0\x01\x1F\x7F中文_Ω")
-	t.Equal(sb2.Build(), "\"\\x00\\x01\\x1f\\x7f中文_Ω\"")
+	t.Equal(sb2.Build(), #""\x00\x01\x1f\x7f中文_Ω""#)
 
 	let sbField = StringBuilder.New()
 	AppendQuotedField(sbField, "entry_symbol = ", "init$" + "{x}\tok")
-	t.Equal(sbField.Build(), "entry_symbol = \"init\\$" + "{x}\\tok\"\n")
+	t.Equal(sbField.Build(), #"entry_symbol = "init\$"# + #"{x}\tok"\#n"#)
 
 	// ToSnakeCase delegation golden
 	t.Equal(ToSnakeCase("TakeDamage"), "take_damage")
@@ -1592,7 +1709,10 @@ fun TestGodotErrorEqAndToString(t: ^testing.Test) {
 	t.Equal(e4.ToString(), "not_found: missing")
 	t.Equal(e5.ToString(), "allocation: oom")
 	t.Equal(e6.ToString(), "internal: boom")
-	t.Equal(WrapClassDbError("godot: StringName value contains an interior NUL byte or failed to allocate").kind, .InvalidInput)
+	t.Equal(
+		WrapClassDbError("godot: StringName value contains an interior NUL byte or failed to allocate").kind,
+		.InvalidInput,
+	)
 	t.Equal(WrapClassDbError("godot: failed to allocate native String storage").kind, .Allocation)
 	t.Equal(WrapClassDbError("unexpected").kind, .Internal)
 }

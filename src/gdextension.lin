@@ -1,7 +1,7 @@
 //! Godot 4.2/4.3/4.4 GDExtension C ABI constants, `@ReprC` structs, interface helper, and initialization helper.
 
 import core.ffi
-import std.alloc
+import core.alloc
 import std.ffi as sffi
 
 // --- GDExtension Initialization Levels ---
@@ -31,10 +31,18 @@ def GDExtensionInitializationLevel {
 	}
 
 	pub fun FromCode(code: I32) -> ?GDExtensionInitializationLevel {
-		if code == GDEXTENSION_INITIALIZATION_CORE { return .Some(.Core) }
-		if code == GDEXTENSION_INITIALIZATION_SERVERS { return .Some(.Servers) }
-		if code == GDEXTENSION_INITIALIZATION_SCENE { return .Some(.Scene) }
-		if code == GDEXTENSION_INITIALIZATION_EDITOR { return .Some(.Editor) }
+		if code == GDEXTENSION_INITIALIZATION_CORE {
+			return .Some(.Core)
+		}
+		if code == GDEXTENSION_INITIALIZATION_SERVERS {
+			return .Some(.Servers)
+		}
+		if code == GDEXTENSION_INITIALIZATION_SCENE {
+			return .Some(.Scene)
+		}
+		if code == GDEXTENSION_INITIALIZATION_EDITOR {
+			return .Some(.Editor)
+		}
 		.None
 	}
 }
@@ -384,7 +392,12 @@ def GDExtensionInterface {
 
 /// Populates a `GDExtensionInitialization` out-struct inside an `@Export` GDExtension entry symbol.
 /// Returns `1u8` (`GDExtensionBool` true) on success.
-pub fun PopulateInitialization(init: *GDExtensionInitialization, minLevel: GDExtensionInitializationLevel, initialize: ?ffi.CFunc[(?*ffi.CVoid, I32) -> Unit], deinitialize: ?ffi.CFunc[(?*ffi.CVoid, I32) -> Unit]) -> U8 {
+pub fun PopulateInitialization(
+	init: *GDExtensionInitialization,
+	minLevel: GDExtensionInitializationLevel,
+	initialize: ?ffi.CFunc[(?*ffi.CVoid, I32) -> Unit],
+	deinitialize: ?ffi.CFunc[(?*ffi.CVoid, I32) -> Unit],
+) -> U8 {
 	// SAFETY: caller (Godot host) passes a valid, writable GDExtensionInitialization out-pointer matching the @ReprC layout.
 	unsafe {
 		init.minimumInitializationLevel = minLevel.ToCode()

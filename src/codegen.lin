@@ -22,7 +22,7 @@ fun AppendQuotedField(sb: StringBuilder, key: String, value: String) {
 // --- Deterministic Sorting Helpers ---
 
 fun CopyAndSortClasses(src: List[GodotClassSpec]) -> List[GodotClassSpec] {
-	var out: List[GodotClassSpec] = []
+	let out: List[GodotClassSpec] = []
 	for c in src {
 		out.Push(c)
 	}
@@ -41,7 +41,7 @@ fun CopyAndSortClasses(src: List[GodotClassSpec]) -> List[GodotClassSpec] {
 }
 
 fun CopyAndSortMethods(src: List[GodotMethodSpec]) -> List[GodotMethodSpec] {
-	var out: List[GodotMethodSpec] = []
+	let out: List[GodotMethodSpec] = []
 	for m in src {
 		out.Push(m)
 	}
@@ -60,7 +60,7 @@ fun CopyAndSortMethods(src: List[GodotMethodSpec]) -> List[GodotMethodSpec] {
 }
 
 fun CopyAndSortSignals(src: List[GodotSignalSpec]) -> List[GodotSignalSpec] {
-	var out: List[GodotSignalSpec] = []
+	let out: List[GodotSignalSpec] = []
 	for s in src {
 		out.Push(s)
 	}
@@ -84,10 +84,26 @@ fun CopyAndSortSignals(src: List[GodotSignalSpec]) -> List[GodotSignalSpec] {
 /// (`macos.arm64`, `windows.x86_64`, `linux.x86_64`, `linux.arm64`, `android.arm64`, `ios.arm64`, `web.wasm32`)
 /// to Lin `--shared`/`--static` output artifacts.
 pub fun GenerateGdExtensionManifest(opts: GeneratorOptions) -> String {
-	let entry = if opts.entrySymbol.Trim().Len() > 0 { opts.entrySymbol.Trim() } else { "gdextension_init" }
-	let compat = if opts.compatibilityMinimum.Trim().Len() > 0 { opts.compatibilityMinimum.Trim() } else { "4.2" }
-	let lib = if opts.libName.Trim().Len() > 0 { opts.libName.Trim() } else { "lin_godot_ext" }
-	var bin = if opts.binDir.Trim().Len() > 0 { opts.binDir.Trim() } else { "res://bin" }
+	let entry = if opts.entrySymbol.Trim().Len() > 0 {
+		opts.entrySymbol.Trim()
+	} else {
+		"gdextension_init"
+	}
+	let compat = if opts.compatibilityMinimum.Trim().Len() > 0 {
+		opts.compatibilityMinimum.Trim()
+	} else {
+		"4.2"
+	}
+	let lib = if opts.libName.Trim().Len() > 0 {
+		opts.libName.Trim()
+	} else {
+		"lin_godot_ext"
+	}
+	var bin = if opts.binDir.Trim().Len() > 0 {
+		opts.binDir.Trim()
+	} else {
+		"res://bin"
+	}
 	if bin.EndsWith("/") {
 		bin = bin.Slice(0, bin.Len() - 1)
 	}
@@ -104,9 +120,15 @@ pub fun GenerateGdExtensionManifest(opts: GeneratorOptions) -> String {
 	sb.Append("\n\n[libraries]\n")
 
 	// Target -> (prefix, suffix) mapping from Godot 4 `.gdextension` platform conventions
-	let prefixes: List[String] = ["macos.arm64 = \"", "windows.x86_64 = \"", "linux.x86_64 = \"", "linux.arm64 = \"", "android.arm64 = \"", "ios.arm64 = \"", "web.wasm32 = \""]
+	let prefixes: List[String] = [
+		"macos.arm64 = \"", "windows.x86_64 = \"", "linux.x86_64 = \"", "linux.arm64 = \"",
+		"android.arm64 = \"", "ios.arm64 = \"", "web.wasm32 = \"",
+	]
 	let libPrefixes: List[String] = ["/lib", "/", "/lib", "/lib", "/lib", "/lib", "/"]
-	let suffixes: List[String] = [".macos.arm64.dylib", ".windows.x86_64.dll", ".linux.x86_64.so", ".linux.arm64.so", ".android.arm64.so", ".ios.arm64.a", ".web.wasm32.wasm"]
+	let suffixes: List[String] = [
+		".macos.arm64.dylib", ".windows.x86_64.dll", ".linux.x86_64.so", ".linux.arm64.so",
+		".android.arm64.so", ".ios.arm64.a", ".web.wasm32.wasm",
+	]
 	var i: I64 = 0
 	for i < prefixes.Len() {
 		sb.Append(prefixes[i])
@@ -123,7 +145,9 @@ pub fun GenerateGdExtensionManifest(opts: GeneratorOptions) -> String {
 // --- Lin GDExtension Registration Boilerplate Generator (`godot_bindings.gen.lin`) ---
 
 fun RenderVariantTypeList(params: List[GodotParamSpec]) -> String {
-	if params.Len() == 0 { return "[]" }
+	if params.Len() == 0 {
+		return "[]"
+	}
 	let sb = StringBuilder.New()
 	sb.Append("[")
 	var i: I64 = 0
@@ -139,7 +163,9 @@ fun RenderVariantTypeList(params: List[GodotParamSpec]) -> String {
 }
 
 fun RenderParamNameList(params: List[GodotParamSpec]) -> String {
-	if params.Len() == 0 { return "[]" }
+	if params.Len() == 0 {
+		return "[]"
+	}
 	let sb = StringBuilder.New()
 	sb.Append("[")
 	var i: I64 = 0
@@ -219,8 +245,16 @@ fun InitLevelLinExpr(level: GDExtensionInitializationLevel) -> String {
 /// Generates deterministic, warning-free Lin GDExtension registration boilerplate (`godot_bindings.gen.lin`)
 /// exporting `@Export("<entrySymbol>")` plus class, property, method, and signal registration hooks.
 pub fun GenerateLinBindings(schema: GodotSchema, opts: GeneratorOptions) -> String {
-	let alias = if opts.godotImportAlias.Trim().Len() > 0 { opts.godotImportAlias.Trim() } else { "godot" }
-	let entry = if opts.entrySymbol.Trim().Len() > 0 { opts.entrySymbol.Trim() } else { "gdextension_init" }
+	let alias = if opts.godotImportAlias.Trim().Len() > 0 {
+		opts.godotImportAlias.Trim()
+	} else {
+		"godot"
+	}
+	let entry = if opts.entrySymbol.Trim().Len() > 0 {
+		opts.entrySymbol.Trim()
+	} else {
+		"gdextension_init"
+	}
 	let classes = CopyAndSortClasses(schema.classes)
 	let useClassDb = match opts.registrationBackend {
 		.ClassDB => true
@@ -243,7 +277,10 @@ pub fun GenerateLinBindings(schema: GodotSchema, opts: GeneratorOptions) -> Stri
 	sb.Append(alias)
 	sb.Append(".ExtensionRegistry = .None\n")
 	if useClassDb {
-		sb.Append("// SAFETY: written once during GdExtensionInit before Godot invokes init/deinit callbacks.\nunsafe var gGodotClassDb: ?")
+		sb.Append("""
+			// SAFETY: written once during GdExtensionInit before Godot invokes init/deinit callbacks.
+			unsafe var gGodotClassDb: ?
+			""")
 		sb.Append(alias)
 		sb.Append(".GDExtensionClassDB = .None\n")
 	}
@@ -262,7 +299,7 @@ pub fun GenerateLinBindings(schema: GodotSchema, opts: GeneratorOptions) -> Stri
 		let cName = cls.name
 		sb.Append("\t_ = reg.RegisterClassWithOptions(\"")
 		sb.Append(cName)
-		sb.Append("\", \"")
+		sb.Append(#"", ""#)
 		sb.Append(cls.baseClass)
 		sb.Append("\", ")
 		sb.Append(if cls.isTool { "true" } else { "false" })
@@ -300,27 +337,94 @@ pub fun GenerateLinBindings(schema: GodotSchema, opts: GeneratorOptions) -> Stri
 
 	// Lifecycle callbacks
 	if useClassDb {
-		sb.Append("fun GodotExtInitialize(_userdata: ?*ffi.CVoid, level: I32) {\n\tif let .Some(lvl) = ")
-		sb.Append(alias)
-		sb.Append(".GDExtensionInitializationLevel.FromCode(level) {\n\t\t// SAFETY: gGodotRegistry is initialized in GdExtensionInit before Godot calls initialize.\n\t\tif let .Some(reg) = unsafe gGodotRegistry {\n\t\t\tif lvl == .Scene {\n\t\t\t\t// SAFETY: gGodotClassDb is initialized in GdExtensionInit alongside gGodotRegistry.\n\t\t\t\tif let .Some(classDb) = unsafe gGodotClassDb {\n\t\t\t\t\t_ = classDb.RegisterRegistry(*reg)\n\t\t\t\t}\n\t\t\t}\n\t\t\treg.InitializeLevel(lvl)\n\t\t}\n\t}\n}\n\n")
+		sb.Append("""
+			fun GodotExtInitialize(_userdata: ?*ffi.CVoid, level: I32) {
+				if let .Some(lvl) =
+			""")
+		sb.Append(" " + alias)
+		sb.Append(".GDExtensionInitializationLevel.FromCode(level) {\n")
+		sb.Append("""
+					// SAFETY: gGodotRegistry is initialized in GdExtensionInit before Godot calls initialize.
+					if let .Some(reg) = unsafe gGodotRegistry {
+						if lvl == .Scene {
+							// SAFETY: gGodotClassDb is initialized in GdExtensionInit alongside gGodotRegistry.
+							if let .Some(classDb) = unsafe gGodotClassDb {
+								_ = classDb.RegisterRegistry(*reg)
+							}
+						}
+						reg.InitializeLevel(lvl)
+					}
+				}
+			}
 
-		sb.Append("fun GodotExtDeinitialize(_userdata: ?*ffi.CVoid, level: I32) {\n\tif let .Some(lvl) = ")
-		sb.Append(alias)
-		sb.Append(".GDExtensionInitializationLevel.FromCode(level) {\n\t\t// SAFETY: gGodotRegistry is initialized in GdExtensionInit before Godot calls deinitialize.\n\t\tif let .Some(reg) = unsafe gGodotRegistry {\n\t\t\treg.DeinitializeLevel(lvl)\n\t\t\tif lvl == .Scene {\n\t\t\t\t// SAFETY: gGodotClassDb is initialized in GdExtensionInit alongside gGodotRegistry.\n\t\t\t\tif let .Some(classDb) = unsafe gGodotClassDb {\n\t\t\t\t\t_ = classDb.UnregisterRegistry(*reg)\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n\n")
+
+			""")
+
+		sb.Append("""
+			fun GodotExtDeinitialize(_userdata: ?*ffi.CVoid, level: I32) {
+				if let .Some(lvl) =
+			""")
+		sb.Append(" " + alias)
+		sb.Append(".GDExtensionInitializationLevel.FromCode(level) {\n")
+		sb.Append("""
+					// SAFETY: gGodotRegistry is initialized in GdExtensionInit before Godot calls deinitialize.
+					if let .Some(reg) = unsafe gGodotRegistry {
+						reg.DeinitializeLevel(lvl)
+						if lvl == .Scene {
+							// SAFETY: gGodotClassDb is initialized in GdExtensionInit alongside gGodotRegistry.
+							if let .Some(classDb) = unsafe gGodotClassDb {
+								_ = classDb.UnregisterRegistry(*reg)
+							}
+						}
+					}
+				}
+			}
+
+
+			""")
 	} else {
-		sb.Append("fun GodotExtInitialize(_userdata: ?*ffi.CVoid, level: I32) {\n\tif let .Some(lvl) = ")
-		sb.Append(alias)
-		sb.Append(".GDExtensionInitializationLevel.FromCode(level) {\n\t\t// SAFETY: gGodotRegistry is initialized in GdExtensionInit before Godot calls initialize.\n\t\tif let .Some(reg) = unsafe gGodotRegistry {\n\t\t\treg.InitializeLevel(lvl)\n\t\t}\n\t}\n}\n\n")
+		sb.Append("""
+			fun GodotExtInitialize(_userdata: ?*ffi.CVoid, level: I32) {
+				if let .Some(lvl) =
+			""")
+		sb.Append(" " + alias)
+		sb.Append(".GDExtensionInitializationLevel.FromCode(level) {\n")
+		sb.Append("""
+					// SAFETY: gGodotRegistry is initialized in GdExtensionInit before Godot calls initialize.
+					if let .Some(reg) = unsafe gGodotRegistry {
+						reg.InitializeLevel(lvl)
+					}
+				}
+			}
 
-		sb.Append("fun GodotExtDeinitialize(_userdata: ?*ffi.CVoid, level: I32) {\n\tif let .Some(lvl) = ")
-		sb.Append(alias)
-		sb.Append(".GDExtensionInitializationLevel.FromCode(level) {\n\t\t// SAFETY: gGodotRegistry is initialized in GdExtensionInit before Godot calls deinitialize.\n\t\tif let .Some(reg) = unsafe gGodotRegistry {\n\t\t\treg.DeinitializeLevel(lvl)\n\t\t}\n\t}\n}\n\n")
+
+			""")
+
+		sb.Append("""
+			fun GodotExtDeinitialize(_userdata: ?*ffi.CVoid, level: I32) {
+				if let .Some(lvl) =
+			""")
+		sb.Append(" " + alias)
+		sb.Append(".GDExtensionInitializationLevel.FromCode(level) {\n")
+		sb.Append("""
+					// SAFETY: gGodotRegistry is initialized in GdExtensionInit before Godot calls deinitialize.
+					if let .Some(reg) = unsafe gGodotRegistry {
+						reg.DeinitializeLevel(lvl)
+					}
+				}
+			}
+
+
+			""")
 	}
 
 	// @Export GDExtension entry symbol
 	sb.Append("@Export(")
 	AppendLinStringLiteral(sb, entry)
-	sb.Append(")\npub fun GdExtensionInit(getProcAddress: ?ffi.CFunc[(*U8) -> ?*ffi.CVoid], library: ?*ffi.CVoid, init: *")
+	sb.Append("""
+		)
+		pub fun GdExtensionInit(getProcAddress: ?ffi.CFunc[(*U8) -> ?*ffi.CVoid], library: ?*ffi.CVoid, init: *
+		""")
 	sb.Append(alias)
 	sb.Append(".GDExtensionInitialization) -> U8 {\n")
 	if useClassDb {
@@ -329,14 +433,41 @@ pub fun GenerateLinBindings(schema: GodotSchema, opts: GeneratorOptions) -> Stri
 		sb.Append(".GDExtensionInterface.New(getProcAddress, library)\n")
 		sb.Append("\tlet classDb = match ")
 		sb.Append(alias)
-		sb.Append(".GDExtensionClassDB.New(iface) {\n\t\t.Ok(db) => db\n\t\t.Err(_) => return 0u8\n\t}\n")
-		sb.Append("\tlet reg = box BuildGodotRegistry()\n\t// SAFETY: Godot calls the entry point once on the main thread before lifecycle callbacks.\n\tunsafe {\n\t\tgGodotRegistry = .Some(reg)\n\t\tgGodotClassDb = .Some(classDb)\n\t}\n")
+		sb.Append("""
+			.GDExtensionClassDB.New(iface) {
+					.Ok(db) => db
+					.Err(_) => return 0u8
+				}
+
+			""")
+		sb.Append("""
+				let reg = box BuildGodotRegistry()
+				// SAFETY: Godot calls the entry point once on the main thread before lifecycle callbacks.
+				unsafe {
+					gGodotRegistry = .Some(reg)
+					gGodotClassDb = .Some(classDb)
+				}
+
+			""")
 	} else {
-		sb.Append("\t_ = getProcAddress\n\t_ = library\n\tlet reg = box BuildGodotRegistry()\n\t// SAFETY: Godot calls the entry point once on the main thread before lifecycle callbacks.\n\tunsafe {\n\t\tgGodotRegistry = .Some(reg)\n\t}\n")
+		sb.Append("""
+				_ = getProcAddress
+				_ = library
+				let reg = box BuildGodotRegistry()
+				// SAFETY: Godot calls the entry point once on the main thread before lifecycle callbacks.
+				unsafe {
+					gGodotRegistry = .Some(reg)
+				}
+
+			""")
 	}
 	sb.Append(alias)
 	sb.Append(".PopulateInitialization(init, ")
 	sb.Append(InitLevelLinExpr(opts.minInitLevel))
-	sb.Append(", .Some(ffi.CFunc.Of(GodotExtInitialize)), .Some(ffi.CFunc.Of(GodotExtDeinitialize)))\n}\n")
+	sb.Append("""
+		, .Some(ffi.CFunc.Of(GodotExtInitialize)), .Some(ffi.CFunc.Of(GodotExtDeinitialize)))
+		}
+
+		""")
 	sb.Build()
 }

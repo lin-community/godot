@@ -43,10 +43,10 @@ pub fun GenerateFromSource(fileName: String, src: String, opts: GeneratorOptions
 	GenerateFromSchema(schema, opts)
 }
 
-/// Packages generated Lin bindings, `.gdextension` manifest, and source-mapped diagnostics into a `std.gen.GenOutput`.
-pub fun BuildGenOutput(snap: gen.Snapshot, opts: GeneratorOptions) -> gen.GenOutput {
+/// Packages generated Lin bindings, `.gdextension` manifest, and source-mapped diagnostics into a `std.gen.Output`.
+pub fun BuildGenOutput(snap: gen.Snapshot, opts: GeneratorOptions) -> gen.Output {
 	let bundle = Generate(snap, opts)
-	var out = gen.GenOutput.New()
+	var out = gen.Output.New()
 	for d in bundle.schema.diagnostics {
 		match d.severity {
 			.Error => out.Error(d.file, d.line, d.message)
@@ -70,37 +70,47 @@ fun GodotEmitProfile() -> bridge_core.EmitProfile {
 }
 
 fun GodotCliBindings() -> List[bridge_core.CliBinding] {
-	[bridge_core.CliBinding{
-		key: "entrySymbol"
-		flag: "--entry-symbol"
-		envName: "LIN_GODOT_ENTRY"
-		kind: .StringValue
-	}, bridge_core.CliBinding{
-		key: "libName"
-		flag: "--lib"
-		envName: "LIN_GODOT_LIB"
-		kind: .StringValue
-	}, bridge_core.CliBinding{
-		key: "compat"
-		flag: "--compat"
-		envName: "LIN_GODOT_COMPAT"
-		kind: .StringValue
-	}, bridge_core.CliBinding{
-		key: "binDir"
-		flag: "--bin-dir"
-		envName: "LIN_GODOT_BIN_DIR"
-		kind: .StringValue
-	}, bridge_core.CliBinding{
-		key: "bindingsOut"
-		flag: "--bindings-out"
-		envName: "LIN_GODOT_BINDINGS_OUT"
-		kind: .StringValue
-	}, bridge_core.CliBinding{
-		key: "manifestOut"
-		flag: "--manifest-out"
-		envName: "LIN_GODOT_MANIFEST_OUT"
-		kind: .StringValue
-	}, bridge_core.CliBinding{ key: "reloadable"; envName: "LIN_GODOT_RELOADABLE"; kind: .BoolValue }, bridge_core.CliBinding{ key: "reloadable"; flag: "--no-reloadable"; kind: .SetFalse }, bridge_core.CliBinding{ key: "emitBanner"; flag: "--no-banner"; kind: .SetFalse }]
+	[
+		bridge_core.CliBinding{
+			key: "entrySymbol"
+			flag: "--entry-symbol"
+			envName: "LIN_GODOT_ENTRY"
+			kind: .StringValue
+		},
+		bridge_core.CliBinding{
+			key: "libName"
+			flag: "--lib"
+			envName: "LIN_GODOT_LIB"
+			kind: .StringValue
+		},
+		bridge_core.CliBinding{
+			key: "compat"
+			flag: "--compat"
+			envName: "LIN_GODOT_COMPAT"
+			kind: .StringValue
+		},
+		bridge_core.CliBinding{
+			key: "binDir"
+			flag: "--bin-dir"
+			envName: "LIN_GODOT_BIN_DIR"
+			kind: .StringValue
+		},
+		bridge_core.CliBinding{
+			key: "bindingsOut"
+			flag: "--bindings-out"
+			envName: "LIN_GODOT_BINDINGS_OUT"
+			kind: .StringValue
+		},
+		bridge_core.CliBinding{
+			key: "manifestOut"
+			flag: "--manifest-out"
+			envName: "LIN_GODOT_MANIFEST_OUT"
+			kind: .StringValue
+		},
+		bridge_core.CliBinding{ key: "reloadable"; envName: "LIN_GODOT_RELOADABLE"; kind: .BoolValue },
+		bridge_core.CliBinding{ key: "reloadable"; flag: "--no-reloadable"; kind: .SetFalse },
+		bridge_core.CliBinding{ key: "emitBanner"; flag: "--no-banner"; kind: .SetFalse },
+	]
 }
 
 fun ApplyGodotCliScan(baseOpts: GeneratorOptions, scan: bridge_core.CliScan) -> GeneratorOptions {
@@ -132,10 +142,10 @@ fun ApplyGodotCliScan(baseOpts: GeneratorOptions, scan: bridge_core.CliScan) -> 
 	opts
 }
 
-/// Executes the Godot GDExtension generator against an explicit `std.gen.GenInput` context,
+/// Executes the Godot GDExtension generator against an explicit `std.gen.Input` context,
 /// writing generated files, cleaning stale files via `.lin_gen_manifest`, and emitting diagnostics.
-pub fun RunInput(inp: gen.GenInput, opts: GeneratorOptions) -> I64 {
-	bridge_core.RunInputChecked(inp, GodotEmitProfile(), (snap) => BuildGenOutput(snap, opts))
+pub fun RunInput(inp: gen.Input, opts: GeneratorOptions) -> I64 {
+	bridge_core.RunInputChecked(inp, GodotEmitProfile(), snap => BuildGenOutput(snap, opts))
 }
 
 struct GodotCliConfig {
@@ -156,10 +166,10 @@ fun ApplyGodotEnvAndArgsOverrides(baseOpts: GeneratorOptions, args: List[String]
 /// Entrypoint helper for `lin.toml` `[[generators]]` (`phase = "sem"`) with custom default `GeneratorOptions`.
 /// Honors `LIN_GEN_*` compiler variables, `LIN_GODOT_*` overrides, and standalone CLI flags.
 pub fun RunCliWithOptions(defaultOpts: GeneratorOptions) -> I64 {
-	bridge_core.RunGeneratorCli(GodotCliBindings(), GodotEmitProfile(), (snap, scan) => {
+	bridge_core.RunGeneratorCli(GodotCliBindings(), GodotEmitProfile()) { snap, scan =>
 		let opts = ApplyGodotCliScan(defaultOpts, scan)
 		BuildGenOutput(snap, opts)
-	})
+	}
 }
 
 /// Standard `pub fun Main() -> I64 { godot.RunCli() }` entrypoint for `lin.toml` `[[generators]]`.

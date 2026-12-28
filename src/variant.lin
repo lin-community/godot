@@ -20,7 +20,35 @@ def VariantConversion {
 
 /// Builds the canonical Lin scalar/identity -> Godot `GDExtensionVariantType` conversion table.
 fun BuildVariantConversionTable() -> List[VariantConversion] {
-	[VariantConversion{ linType: "Unit"; variantType: .Nil }, VariantConversion{ linType: "Void"; variantType: .Nil }, VariantConversion{ linType: "Nil"; variantType: .Nil }, VariantConversion{ linType: "Bool"; variantType: .Bool }, VariantConversion{ linType: "I8"; variantType: .Int }, VariantConversion{ linType: "I16"; variantType: .Int }, VariantConversion{ linType: "I32"; variantType: .Int }, VariantConversion{ linType: "I64"; variantType: .Int }, VariantConversion{ linType: "U8"; variantType: .Int }, VariantConversion{ linType: "U16"; variantType: .Int }, VariantConversion{ linType: "U32"; variantType: .Int }, VariantConversion{ linType: "U64"; variantType: .Int }, VariantConversion{ linType: "ISize"; variantType: .Int }, VariantConversion{ linType: "USize"; variantType: .Int }, VariantConversion{ linType: "Int"; variantType: .Int }, VariantConversion{ linType: "F32"; variantType: .Float }, VariantConversion{ linType: "F64"; variantType: .Float }, VariantConversion{ linType: "Float"; variantType: .Float }, VariantConversion{ linType: "String"; variantType: .String }, VariantConversion{ linType: "Vector2"; variantType: .Vector2 }, VariantConversion{ linType: "Vector3"; variantType: .Vector3 }, VariantConversion{ linType: "Transform2D"; variantType: .Transform2D }, VariantConversion{ linType: "Color"; variantType: .Color }, VariantConversion{ linType: "StringName"; variantType: .StringName }, VariantConversion{ linType: "NodePath"; variantType: .NodePath }, VariantConversion{ linType: "Object"; variantType: .Object }, VariantConversion{ linType: "Variant"; variantType: .Nil }]
+	[
+		VariantConversion{ linType: "Unit"; variantType: .Nil },
+		VariantConversion{ linType: "Void"; variantType: .Nil },
+		VariantConversion{ linType: "Nil"; variantType: .Nil },
+		VariantConversion{ linType: "Bool"; variantType: .Bool },
+		VariantConversion{ linType: "I8"; variantType: .Int },
+		VariantConversion{ linType: "I16"; variantType: .Int },
+		VariantConversion{ linType: "I32"; variantType: .Int },
+		VariantConversion{ linType: "I64"; variantType: .Int },
+		VariantConversion{ linType: "U8"; variantType: .Int },
+		VariantConversion{ linType: "U16"; variantType: .Int },
+		VariantConversion{ linType: "U32"; variantType: .Int },
+		VariantConversion{ linType: "U64"; variantType: .Int },
+		VariantConversion{ linType: "ISize"; variantType: .Int },
+		VariantConversion{ linType: "USize"; variantType: .Int },
+		VariantConversion{ linType: "Int"; variantType: .Int },
+		VariantConversion{ linType: "F32"; variantType: .Float },
+		VariantConversion{ linType: "F64"; variantType: .Float },
+		VariantConversion{ linType: "Float"; variantType: .Float },
+		VariantConversion{ linType: "String"; variantType: .String },
+		VariantConversion{ linType: "Vector2"; variantType: .Vector2 },
+		VariantConversion{ linType: "Vector3"; variantType: .Vector3 },
+		VariantConversion{ linType: "Transform2D"; variantType: .Transform2D },
+		VariantConversion{ linType: "Color"; variantType: .Color },
+		VariantConversion{ linType: "StringName"; variantType: .StringName },
+		VariantConversion{ linType: "NodePath"; variantType: .NodePath },
+		VariantConversion{ linType: "Object"; variantType: .Object },
+		VariantConversion{ linType: "Variant"; variantType: .Nil },
+	]
 }
 
 // ISSUE-025 workaround: non-literal module-level struct initializers are not run in dependency
@@ -63,7 +91,9 @@ pub fun VariantConversionTable() -> List[VariantConversion] {
 /// `GDExtensionVariantType` if present.
 pub fun VariantTypeFromLinTable(shortType: String) -> ?GDExtensionVariantType {
 	for entry in VariantConversionCached() {
-		if entry.linType == shortType { return .Some(entry.variantType) }
+		if entry.linType == shortType {
+			return .Some(entry.variantType)
+		}
 	}
 	.None
 }
@@ -202,7 +232,8 @@ def Variant: ToString {
 			.String(v) => v
 			.Vector2(v) => v.ToString()
 			.Vector3(v) => v.ToString()
-			.Transform2D(t) => "Transform2D(" + t.x.ToString() + ", " + t.y.ToString() + ", " + t.origin.ToString() + ")"
+			.Transform2D(t) => "Transform2D(" + t.x.ToString() + ", " + t.y.ToString() + ", " +
+				t.origin.ToString() + ")"
 			.Color(c) => c.ToString()
 			.StringName(sn) => "&\"" + sn.value + "\""
 			.ObjectId(id) => "Object#" + id.ToString()

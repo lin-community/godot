@@ -96,7 +96,7 @@ pub struct GodotClassSpec {
 /// Extracted and validated schema ready for Lin GDExtension binding and `.gdextension` manifest generation.
 pub struct GodotSchema {
 	pub classes: List[GodotClassSpec]
-	pub diagnostics: List[gen.GenDiagnostic]
+	pub diagnostics: List[gen.Diagnostic]
 }
 
 def GodotSchema {
@@ -106,14 +106,18 @@ def GodotSchema {
 
 	pub fun HasErrors(self) -> Bool {
 		for d in self.diagnostics {
-			if d.severity == .Error { return true }
+			if d.severity == .Error {
+				return true
+			}
 		}
 		false
 	}
 
 	pub fun FindClass(self, name: String) -> ?GodotClassSpec {
 		for c in self.classes {
-			if c.name == name { return .Some(c) }
+			if c.name == name {
+				return .Some(c)
+			}
 		}
 		.None
 	}
@@ -161,14 +165,22 @@ def GeneratorOptions {
 
 	pub fun EffectiveBindingsFileName(self) -> String {
 		let custom = self.bindingsOutFile.Trim()
-		if custom.Len() > 0 { return custom }
+		if custom.Len() > 0 {
+			return custom
+		}
 		"godot_bindings.gen.lin"
 	}
 
 	pub fun EffectiveManifestFileName(self) -> String {
 		let custom = self.manifestOutFile.Trim()
-		if custom.Len() > 0 { return custom }
-		let lib = if self.libName.Trim().Len() > 0 { self.libName.Trim() } else { "lin_godot_ext" }
+		if custom.Len() > 0 {
+			return custom
+		}
+		let lib = if self.libName.Trim().Len() > 0 {
+			self.libName.Trim()
+		} else {
+			"lin_godot_ext"
+		}
 		lib + ".gdextension"
 	}
 }
@@ -204,16 +216,28 @@ fun AttrsAll(attrs: List[gen.AttrInfo], name: String) -> List[gen.AttrInfo] {
 /// Maps a Lin type expression into the corresponding `GDExtensionVariantType`, or `.None` if unsupported.
 pub fun LinTypeToVariantType(linType: String) -> ?GDExtensionVariantType {
 	var s = linType.Trim()
-	if s.Len() == 0 { return .Some(.Nil) }
+	if s.Len() == 0 {
+		return .Some(.Nil)
+	}
 	if s.StartsWith("var ") {
 		s = s.Slice(4, s.Len()).Trim()
 	}
 
-	if s == "List[U8]" || s == "Slice[U8]" { return .Some(.PackedByteArray) }
-	if s == "List[I32]" || s == "Slice[I32]" { return .Some(.PackedInt32Array) }
-	if s == "List[I64]" || s == "Slice[I64]" { return .Some(.PackedInt64Array) }
-	if s == "List[F32]" || s == "Slice[F32]" { return .Some(.PackedFloat32Array) }
-	if s == "List[F64]" || s == "Slice[F64]" { return .Some(.PackedFloat64Array) }
+	if s == "List[U8]" || s == "Slice[U8]" {
+		return .Some(.PackedByteArray)
+	}
+	if s == "List[I32]" || s == "Slice[I32]" {
+		return .Some(.PackedInt32Array)
+	}
+	if s == "List[I64]" || s == "Slice[I64]" {
+		return .Some(.PackedInt64Array)
+	}
+	if s == "List[F32]" || s == "Slice[F32]" {
+		return .Some(.PackedFloat32Array)
+	}
+	if s == "List[F64]" || s == "Slice[F64]" {
+		return .Some(.PackedFloat64Array)
+	}
 	if s == "List[String]" || s == "Slice[String]" {
 		return .Some(.PackedStringArray)
 	}
@@ -226,9 +250,13 @@ pub fun LinTypeToVariantType(linType: String) -> ?GDExtensionVariantType {
 	if s == "List[Color]" || s == "List[godot.Color]" {
 		return .Some(.PackedColorArray)
 	}
-	if s == "List[Variant]" || s == "List[godot.Variant]" { return .Some(.Array) }
+	if s == "List[Variant]" || s == "List[godot.Variant]" {
+		return .Some(.Array)
+	}
 
-	if s.StartsWith("^") || s.StartsWith("*") { return .Some(.Object) }
+	if s.StartsWith("^") || s.StartsWith("*") {
+		return .Some(.Object)
+	}
 
 	let short = bridge_core.StripModulePrefix(s)
 	VariantTypeFromLinTable(short)
@@ -245,20 +273,24 @@ fun PropertyHintCodeFromName(hint: String) -> U32 {
 	}
 }
 
-fun ParseSignalParams(raw: String, file: String, line: I64, diags: List[gen.GenDiagnostic]) -> List[GodotParamSpec] {
+fun ParseSignalParams(raw: String, file: String, line: I64, diags: List[gen.Diagnostic]) -> List[GodotParamSpec] {
 	let out: List[GodotParamSpec] = []
 	let trimmed = raw.Trim()
-	if trimmed.Len() == 0 { return out }
+	if trimmed.Len() == 0 {
+		return out
+	}
 	for piece in trimmed.Split(",") {
 		let item = piece.Trim()
-		if item.Len() == 0 { continue }
+		if item.Len() == 0 {
+			continue
+		}
 		let colonIdx = bridge_core.FindByte(item, b':')
 		if colonIdx <= 0 {
-			diags.Push(gen.GenDiagnostic{
+			diags.Push(gen.Diagnostic{
 				severity: .Error
 				file: file
 				line: line
-				message: "invalid @GodotSignal parameter spec \"" + item + "\" (expected \"name:Type\")"
+				message: "invalid @GodotSignal parameter spec \"" + item + #"" (expected "name:Type")"#
 			})
 			continue
 		}
@@ -266,11 +298,11 @@ fun ParseSignalParams(raw: String, file: String, line: I64, diags: List[gen.GenD
 		let pType = item.Slice(colonIdx + 1, item.Len()).Trim()
 		match LinTypeToVariantType(pType) {
 			.Some(vt) => out.Push(GodotParamSpec{ name: pName; linType: pType; variantType: vt })
-			.None => diags.Push(gen.GenDiagnostic{
+			.None => diags.Push(gen.Diagnostic{
 				severity: .Error
 				file: file
 				line: line
-				message: "unsupported Godot signal parameter type \"" + pType + "\" for \"" + pName + "\""
+				message: "unsupported Godot signal parameter type \"" + pType + #"" for ""# + pName + "\""
 			})
 		}
 	}

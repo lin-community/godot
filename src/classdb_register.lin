@@ -1,9 +1,9 @@
 //! Godot 4 ClassDB class, method, property, signal, and registry registration operations.
 
-import core.ffi
-
 fun WrapClassDbError(msg: String) -> GodotError {
-	if msg.Contains("interior NUL") { return GodotError.New(.InvalidInput, msg) }
+	if msg.Contains("interior NUL") {
+		return GodotError.New(.InvalidInput, msg)
+	}
 	if msg.Contains("failed to allocate") {
 		return GodotError.New(.Allocation, msg)
 	}
@@ -61,7 +61,13 @@ def GDExtensionClassDB {
 			}
 		}
 		let hasRet = method.returnType != .Nil
-		let retAlloc = match self.MakePropertyInfo("return", method.returnType, GDEXTENSION_PROPERTY_HINT_NONE, "", GDEXTENSION_PROPERTY_USAGE_DEFAULT) {
+		let retAlloc = match self.MakePropertyInfo(
+			"return",
+			method.returnType,
+			GDEXTENSION_PROPERTY_HINT_NONE,
+			"",
+			GDEXTENSION_PROPERTY_USAGE_DEFAULT,
+		) {
 			.Ok(a) => a
 			.Err(e) => {
 				self.FreeRawStringName(classPtr)
@@ -74,7 +80,13 @@ def GDExtensionClassDB {
 		let argMetadatas: List[I32] = []
 		var argIndex: I64 = 0
 		for argType in method.paramTypes {
-			let alloc = match self.MakePropertyInfo("arg" + argIndex.ToString(), argType, GDEXTENSION_PROPERTY_HINT_NONE, "", GDEXTENSION_PROPERTY_USAGE_DEFAULT) {
+			let alloc = match self.MakePropertyInfo(
+				"arg" + argIndex.ToString(),
+				argType,
+				GDEXTENSION_PROPERTY_HINT_NONE,
+				"",
+				GDEXTENSION_PROPERTY_USAGE_DEFAULT,
+			) {
 				.Ok(a) => a
 				.Err(e) => {
 					for owned in allocs {
@@ -175,7 +187,13 @@ def GDExtensionClassDB {
 		}
 		// SAFETY: library, classPtr, alloc.info, setterPtr, and getterPtr remain valid for the duration of the call.
 		unsafe {
-			self.registerProperty.Call(self.iface.library, .Some(classPtr), &alloc.info, .Some(setterPtr), .Some(getterPtr))
+			self.registerProperty.Call(
+				self.iface.library,
+				.Some(classPtr),
+				&alloc.info,
+				.Some(setterPtr),
+				.Some(getterPtr),
+			)
 		}
 		self.FreePropertyInfoAlloc(alloc)
 		self.FreeRawStringName(setterPtr)
@@ -211,8 +229,18 @@ def GDExtensionClassDB {
 		var i: I64 = 0
 		for i < sig.paramTypes.Len() {
 			let rawName = sig.paramNames[i].Trim()
-			let paramName = if rawName.Len() > 0 { rawName } else { "arg" + i.ToString() }
-			let alloc = match self.MakePropertyInfo(paramName, sig.paramTypes[i], GDEXTENSION_PROPERTY_HINT_NONE, "", GDEXTENSION_PROPERTY_USAGE_DEFAULT) {
+			let paramName = if rawName.Len() > 0 {
+				rawName
+			} else {
+				"arg" + i.ToString()
+			}
+			let alloc = match self.MakePropertyInfo(
+				paramName,
+				sig.paramTypes[i],
+				GDEXTENSION_PROPERTY_HINT_NONE,
+				"",
+				GDEXTENSION_PROPERTY_USAGE_DEFAULT,
+			) {
 				.Ok(a) => a
 				.Err(e) => {
 					for owned in allocs {
@@ -234,7 +262,13 @@ def GDExtensionClassDB {
 				let argsPtr = unsafe argInfos.AsPtr()
 				// SAFETY: library, classPtr, signalPtr, and pinned argInfos remain valid during the call.
 				unsafe {
-					self.registerSignal.Call(self.iface.library, .Some(classPtr), .Some(signalPtr), .Some(argsPtr), argCount)
+					self.registerSignal.Call(
+						self.iface.library,
+						.Some(classPtr),
+						.Some(signalPtr),
+						.Some(argsPtr),
+						argCount,
+					)
 				}
 			}
 		} else {
@@ -302,7 +336,7 @@ def GDExtensionClassDB {
 			pending.Push(cls)
 		}
 		for pending.Len() > 0 {
-			var next: List[RegisteredClass] = []
+			let next: List[RegisteredClass] = []
 			var progressed = false
 			for cls in pending {
 				var parentPending = false
@@ -344,7 +378,7 @@ def GDExtensionClassDB {
 			remaining.Push(cls)
 		}
 		for remaining.Len() > 0 {
-			var next: List[RegisteredClass] = []
+			let next: List[RegisteredClass] = []
 			var progressed = false
 			for cls in remaining {
 				var hasChild = false

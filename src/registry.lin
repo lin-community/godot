@@ -11,7 +11,11 @@ pub struct RegisteredMethod {
 }
 
 def RegisteredMethod {
-	pub fun New(name: String, paramTypes: List[GDExtensionVariantType], returnType: GDExtensionVariantType) -> RegisteredMethod {
+	pub fun New(
+		name: String,
+		paramTypes: List[GDExtensionVariantType],
+		returnType: GDExtensionVariantType,
+	) -> RegisteredMethod {
 		RegisteredMethod{
 			name: name
 			paramTypes: paramTypes
@@ -147,7 +151,10 @@ def ExtensionRegistry {
 			if self.classes[i].name == className {
 				for existing in self.classes[i].methods {
 					if existing.name == method.name {
-						return .Err(GodotError.New(.Duplicate, "duplicate method \"" + method.name + "\" on class \"" + className + "\""))
+						return .Err(GodotError.New(
+							.Duplicate,
+							"duplicate method \"" + method.name + #"" on class ""# + className + "\"",
+						))
 					}
 				}
 				self.classes[i].methods.Push(method)
@@ -169,7 +176,10 @@ def ExtensionRegistry {
 			if self.classes[i].name == className {
 				for existing in self.classes[i].properties {
 					if existing.name == prop.name {
-						return .Err(GodotError.New(.Duplicate, "duplicate property \"" + prop.name + "\" on class \"" + className + "\""))
+						return .Err(GodotError.New(
+							.Duplicate,
+							"duplicate property \"" + prop.name + #"" on class ""# + className + "\"",
+						))
 					}
 				}
 				self.classes[i].properties.Push(prop)
@@ -194,7 +204,10 @@ def ExtensionRegistry {
 			if self.classes[i].name == className {
 				for existing in self.classes[i].signals {
 					if existing.name == sig.name {
-						return .Err(GodotError.New(.Duplicate, "duplicate signal \"" + sig.name + "\" on class \"" + className + "\""))
+						return .Err(GodotError.New(
+							.Duplicate,
+							"duplicate signal \"" + sig.name + #"" on class ""# + className + "\"",
+						))
 					}
 				}
 				self.classes[i].signals.Push(sig)
@@ -207,7 +220,13 @@ def ExtensionRegistry {
 
 	/// Registers `onInit` and `onDeinit` lifecycle hooks for `level`.
 
-	pub fun OnLevel(var self, level: GDExtensionInitializationLevel, name: String, onInit: ?(() -> Unit), onDeinit: ?(() -> Unit)) {
+	pub fun OnLevel(
+		var self,
+		level: GDExtensionInitializationLevel,
+		name: String,
+		onInit: ?(() -> Unit),
+		onDeinit: ?(() -> Unit),
+	) {
 		self.hooks.Push(LifecycleHook{
 			level: level
 			name: name
@@ -268,7 +287,9 @@ def ExtensionRegistry {
 
 	pub fun FindClass(self, name: String) -> ?RegisteredClass {
 		for c in self.classes {
-			if c.name == name { return .Some(c) }
+			if c.name == name {
+				return .Some(c)
+			}
 		}
 		.None
 	}

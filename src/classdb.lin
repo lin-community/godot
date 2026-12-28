@@ -1,7 +1,7 @@
 //! Real Godot 4 ClassDB registration wrappers resolving GDExtension interface procs via `GDExtensionInterface.Proc`.
 
 import core.ffi
-import std.alloc
+import core.alloc
 import std.ffi as sffi
 
 // --- Godot GDExtension ClassDB Proc Names ---
@@ -74,7 +74,9 @@ def GDExtensionClassDB {
 				hasLibrary = false
 			}
 		}
-		if !hasLibrary { return .Err("missing Godot GDExtension library pointer") }
+		if !hasLibrary {
+			return .Err("missing Godot GDExtension library pointer")
+		}
 
 		let stringNameNewUtf8 = match ResolveProc[(*ffi.CVoid, *U8) -> Unit](iface, GDEXTENSION_PROC_STRING_NAME_NEW_UTF8) {
 			.Ok(f) => f
@@ -84,19 +86,31 @@ def GDExtensionClassDB {
 			.Ok(f) => f
 			.Err(e) => return .Err(e)
 		}
-		let registerClass2 = match ResolveProc[(?*ffi.CVoid, ?*ffi.CVoid, ?*ffi.CVoid, *GDExtensionClassCreationInfo2) -> Unit](iface, GDEXTENSION_PROC_CLASSDB_REGISTER_CLASS2) {
+		let registerClass2 = match ResolveProc[(?*ffi.CVoid, ?*ffi.CVoid, ?*ffi.CVoid, *GDExtensionClassCreationInfo2) -> Unit](
+			iface,
+			GDEXTENSION_PROC_CLASSDB_REGISTER_CLASS2,
+		) {
 			.Ok(f) => f
 			.Err(e) => return .Err(e)
 		}
-		let registerMethod = match ResolveProc[(?*ffi.CVoid, ?*ffi.CVoid, *GDExtensionClassMethodInfo) -> Unit](iface, GDEXTENSION_PROC_CLASSDB_REGISTER_METHOD) {
+		let registerMethod = match ResolveProc[(?*ffi.CVoid, ?*ffi.CVoid, *GDExtensionClassMethodInfo) -> Unit](
+			iface,
+			GDEXTENSION_PROC_CLASSDB_REGISTER_METHOD,
+		) {
 			.Ok(f) => f
 			.Err(e) => return .Err(e)
 		}
-		let registerProperty = match ResolveProc[(?*ffi.CVoid, ?*ffi.CVoid, *GDExtensionPropertyInfo, ?*ffi.CVoid, ?*ffi.CVoid) -> Unit](iface, GDEXTENSION_PROC_CLASSDB_REGISTER_PROPERTY) {
+		let registerProperty = match ResolveProc[(?*ffi.CVoid, ?*ffi.CVoid, *GDExtensionPropertyInfo, ?*ffi.CVoid, ?*ffi.CVoid) -> Unit](
+			iface,
+			GDEXTENSION_PROC_CLASSDB_REGISTER_PROPERTY,
+		) {
 			.Ok(f) => f
 			.Err(e) => return .Err(e)
 		}
-		let registerSignal = match ResolveProc[(?*ffi.CVoid, ?*ffi.CVoid, ?*ffi.CVoid, ?*GDExtensionPropertyInfo, I64) -> Unit](iface, GDEXTENSION_PROC_CLASSDB_REGISTER_SIGNAL) {
+		let registerSignal = match ResolveProc[(?*ffi.CVoid, ?*ffi.CVoid, ?*ffi.CVoid, ?*GDExtensionPropertyInfo, I64) -> Unit](
+			iface,
+			GDEXTENSION_PROC_CLASSDB_REGISTER_SIGNAL,
+		) {
 			.Ok(f) => f
 			.Err(e) => return .Err(e)
 		}
@@ -213,7 +227,14 @@ def GDExtensionClassDB {
 		.Ok(storage)
 	}
 
-	fun MakePropertyInfo(self, name: String, variantType: GDExtensionVariantType, hint: U32, hintString: String, usage: U32) -> Result[PropertyInfoAlloc, String] {
+	fun MakePropertyInfo(
+		self,
+		name: String,
+		variantType: GDExtensionVariantType,
+		hint: U32,
+		hintString: String,
+		usage: U32,
+	) -> Result[PropertyInfoAlloc, String] {
 		let namePtr = match self.NewRawStringName(name) {
 			.Ok(p) => p
 			.Err(e) => return .Err(e)
