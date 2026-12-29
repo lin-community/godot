@@ -103,7 +103,7 @@ pub struct ObjectBindApi {
 }
 
 /// Alias matching Godot method table naming conventions.
-pub type GodotMethodTable = ObjectBindApi
+pub alias GodotMethodTable = ObjectBindApi
 
 def ObjectBindApi {
 	/// Loads runtime object/method binding procs from `iface.getProcAddress`.
