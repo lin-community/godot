@@ -1,0 +1,345 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.fs
+import std.testing
+
+const SAMPLE_EXT_API_A: String = """
+	{
+		"header": {
+			"version_major": 4,
+			"version_minor": 3,
+			"version_patch": 0,
+			"version_full_name": "Godot Engine v4.3.stable"
+		},
+		"classes": [
+			{
+				"name": "SampleEnemy",
+				"inherits": "SampleNode",
+				"is_refcounted": false,
+				"is_instantiable": true,
+				"api_type": "core",
+				"enums": [
+					{
+						"name": "State",
+						"is_bitfield": false,
+						"values": [
+							{ "name": "PATROL", "value": 1 },
+							{ "name": "IDLE", "value": 0 }
+						]
+					}
+				],
+				"methods": [
+					{
+						"name": "take_hit",
+						"hash": 123456789,
+						"is_const": false,
+						"is_vararg": false,
+						"is_static": false,
+						"is_virtual": false,
+						"return_value": { "type": "int", "meta": "int64" },
+						"arguments": [
+							{ "name": "amount", "type": "int" },
+							{ "name": "type", "type": "String" }
+						]
+					},
+					{
+						"name": "_ignored_virtual",
+						"hash": 999,
+						"is_const": false,
+						"is_vararg": false,
+						"is_static": false,
+						"is_virtual": true,
+						"arguments": []
+					},
+					{
+						"name": "emit_custom",
+						"hash": 222333444,
+						"is_const": false,
+						"is_vararg": true,
+						"is_static": false,
+						"is_virtual": false,
+						"return_value": { "type": "int" },
+						"arguments": [
+							{ "name": "name", "type": "StringName" }
+						]
+					}
+				]
+			},
+			{
+				"name": "SampleNode",
+				"inherits": "",
+				"is_refcounted": false,
+				"is_instantiable": true,
+				"api_type": "core",
+				"enums": [],
+				"methods": [
+					{
+						"name": "get_tag",
+						"hash": 555666777,
+						"is_const": true,
+						"is_vararg": false,
+						"is_static": false,
+						"is_virtual": false,
+						"return_value": { "type": "String" },
+						"arguments": []
+					},
+					{
+						"name": "set_pos",
+						"hash": 743155724,
+						"is_const": false,
+						"is_vararg": false,
+						"is_static": false,
+						"is_virtual": false,
+						"arguments": [
+							{ "name": "pos", "type": "Vector2" }
+						]
+					},
+					{
+						"name": "is_active",
+						"hash": 36873697,
+						"is_const": true,
+						"is_vararg": false,
+						"is_static": false,
+						"is_virtual": false,
+						"return_value": { "type": "bool" },
+						"arguments": []
+					}
+				]
+			}
+		]
+	}
+	"""
+
+const SAMPLE_EXT_API_B: String = """
+	{
+		"header": {
+			"version_major": 4,
+			"version_minor": 3,
+			"version_patch": 0,
+			"version_full_name": "Godot Engine v4.3.stable"
+		},
+		"classes": [
+			{
+				"name": "SampleNode",
+				"inherits": "",
+				"is_refcounted": false,
+				"is_instantiable": true,
+				"api_type": "core",
+				"enums": [],
+				"methods": [
+					{
+						"name": "is_active",
+						"hash": 36873697,
+						"is_const": true,
+						"is_vararg": false,
+						"is_static": false,
+						"is_virtual": false,
+						"return_value": { "type": "bool" },
+						"arguments": []
+					},
+					{
+						"name": "set_pos",
+						"hash": 743155724,
+						"is_const": false,
+						"is_vararg": false,
+						"is_static": false,
+						"is_virtual": false,
+						"arguments": [
+							{ "name": "pos", "type": "Vector2" }
+						]
+					},
+					{
+						"name": "get_tag",
+						"hash": 555666777,
+						"is_const": true,
+						"is_vararg": false,
+						"is_static": false,
+						"is_virtual": false,
+						"return_value": { "type": "String" },
+						"arguments": []
+					}
+				]
+			},
+			{
+				"name": "SampleEnemy",
+				"inherits": "SampleNode",
+				"is_refcounted": false,
+				"is_instantiable": true,
+				"api_type": "core",
+				"enums": [
+					{
+						"name": "State",
+						"is_bitfield": false,
+						"values": [
+							{ "name": "IDLE", "value": 0 },
+							{ "name": "PATROL", "value": 1 }
+						]
+					}
+				],
+				"methods": [
+					{
+						"name": "emit_custom",
+						"hash": 222333444,
+						"is_const": false,
+						"is_vararg": true,
+						"is_static": false,
+						"is_virtual": false,
+						"return_value": { "type": "int" },
+						"arguments": [
+							{ "name": "name", "type": "StringName" }
+						]
+					},
+					{
+						"name": "_ignored_virtual",
+						"hash": 999,
+						"is_const": false,
+						"is_vararg": false,
+						"is_static": false,
+						"is_virtual": true,
+						"arguments": []
+					},
+					{
+						"name": "take_hit",
+						"hash": 123456789,
+						"is_const": false,
+						"is_vararg": false,
+						"is_static": false,
+						"is_virtual": false,
+						"return_value": { "type": "int", "meta": "int64" },
+						"arguments": [
+							{ "name": "amount", "type": "int" },
+							{ "name": "type", "type": "String" }
+						]
+					}
+				]
+			}
+		]
+	}
+	"""
+
+@Test
+fun TestApiJsonCodegenDeterminismAndFidelity(t: ^testing.Test) {
+	let spec = match ParseExtensionApiJson(SAMPLE_EXT_API_A) {
+		.Ok(s) => s
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	t.Equal(spec.versionMajor, 4)
+	t.Equal(spec.versionMinor, 3)
+	t.Equal(spec.versionFullName, "Godot Engine v4.3.stable")
+	t.Equal(spec.classes.Len(), 2)
+
+	let codeA = match GenerateExtensionApiFromJson(SAMPLE_EXT_API_A, ApiCodegenOptions.Default()) {
+		.Ok(c) => c
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	let codeB = match GenerateExtensionApiFromJson(SAMPLE_EXT_API_B, ApiCodegenOptions.Default()) {
+		.Ok(c) => c
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	// Deterministic sorted output regardless of input order
+	t.Equal(codeA, codeB)
+
+	// Enum, hash, inheritance, keyword sanitization, and virtual filtering fidelity
+	t.Assert(codeA.Contains("pub const SAMPLE_ENEMY_STATE_IDLE: I64 = 0"))
+	t.Assert(codeA.Contains("pub const SAMPLE_ENEMY_STATE_PATROL: I64 = 1"))
+	t.Assert(codeA.Contains("pub const SAMPLE_ENEMY_METHOD_TAKE_HIT_HASH: I64 = 123456789"))
+	t.Assert(codeA.Contains("pub const SAMPLE_ENEMY_METHOD_EMIT_CUSTOM_HASH: I64 = 222333444"))
+	t.Assert(codeA.Contains("pub const SAMPLE_NODE_METHOD_SET_POS_HASH: I64 = 743155724"))
+	t.Assert(codeA.Contains("pub fun AsSampleNode(self) -> SampleNode"))
+	t.Assert(codeA.Contains("pub fun TakeHit(self, api: godot.ObjectBindApi, amount: I64, type_: String) -> I64 ! godot.GodotError"))
+	t.Assert(codeA.Contains("pub fun EmitCustom(self, api: godot.ObjectBindApi, name: String) -> *ffi.CVoid ! godot.GodotError"))
+	t.Assert(!codeA.Contains("_ignored_virtual"), "virtual methods excluded by default")
+
+	// Including virtual methods works when requested
+	let codeVirt = GenerateExtensionApiLin(spec, ApiCodegenOptions{ includeVirtual: true })
+	t.Assert(codeVirt.Contains("SAMPLE_ENEMY_METHOD__IGNORED_VIRTUAL_HASH: I64 = 999"))
+
+	// Class filter emits only selected classes
+	let filtered = GenerateExtensionApiLin(spec, ApiCodegenOptions{ classFilter: ["SampleNode"] })
+	t.Assert(filtered.Contains("pub struct SampleNode"))
+	t.Assert(!filtered.Contains("pub struct SampleEnemy"))
+}
+
+@Test
+fun TestApiJsonCodegenMalformedInputsAndSanitization(t: ^testing.Test) {
+	// Sanitization of keywords, digits, symbols
+	t.Equal(SanitizeLinIdent("type", "arg"), "type_")
+	t.Equal(SanitizeLinIdent("let", "arg"), "let_")
+	t.Equal(SanitizeLinIdent("match", "arg"), "match_")
+	t.Equal(SanitizeLinIdent("123bad", "arg"), "_123bad")
+	t.Equal(SanitizeLinIdent("foo-bar.baz", "arg"), "foo_bar_baz")
+	t.Equal(SanitizeLinIdent("   ", "fallback"), "fallback")
+	t.Equal(ToPascalCase("move_and_slide", "Fn"), "MoveAndSlide")
+	t.Equal(ToUpperSnakeCase("SampleEnemy"), "SAMPLE_ENEMY")
+
+	// Malformed JSON inputs must return structured GodotError(.InvalidInput)
+	let badCases = [
+		"",
+		"{not valid json",
+		"[]",
+		"{}",
+		#"{"classes":"oops"}"#,
+		#"{"classes":[{}]}"#,
+		#"{"classes":[{"name":"A","methods":[{"hash":1}]}]}"#,
+		#"{"classes":[{"name":"A","enums":[{"name":"E","values":[{"name":"X"}]}]}]}"#,
+		#"{"classes":[{"name":"A","methods":[{"name":"m","arguments":[{"name":"x"}]}]}]}"#,
+	]
+	for bad in badCases {
+		match ParseExtensionApiJson(bad) {
+			.Ok(_) => t.Assert(false, "expected parse error for: " + bad)
+			.Err(e) => t.Assert(e.kind == .InvalidInput)
+		}
+	}
+}
+
+@Test
+fun TestApiJsonGeneratedLinCompilesCleanly(t: ^testing.Test) {
+	let linBin = FindLocalLinBinary()
+	let pkgDir = FindLocalPkgDir()
+	if linBin == "" || pkgDir == "" {
+		return
+	}
+
+	let generated = match GenerateExtensionApiFromJson(SAMPLE_EXT_API_A, ApiCodegenOptions.Default()) {
+		.Ok(c) => c
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+
+	let tmp = t.TempDir().Replace("\\", "/")
+	let verifyDir = tmp + "/godot_api_codegen_verify"
+	t.Assert(fs.EnsureDir(verifyDir + "/src").Ok() != .None)
+	let relPkg = RelPathFromDir(verifyDir, pkgDir)
+	let tomlSrc = """
+		[package]
+		name = "godot_api_codegen_verify"
+		version = "0.1.0"
+		entry = "src"
+
+		[dependencies]
+		godot = { path = "__PKG_DIR__" }
+		""".Replace(
+		"__PKG_DIR__",
+		relPkg,
+	)
+	t.Assert(fs.WriteText(verifyDir + "/lin.toml", tomlSrc).Ok() != .None)
+	SeedLockfile(pkgDir, verifyDir)
+	t.Assert(fs.WriteText(verifyDir + "/src/api_bindings.gen.lin", generated).Ok() != .None)
+
+	t.Equal(
+		RunLinCheck(linBin, verifyDir),
+		0,
+		"generated extension_api.json Lin bindings must compile cleanly under lin check --deny-warnings",
+	)
+}

@@ -63,3 +63,16 @@ fun BenchGenerateBindingsFromSource(b: ^testing.Bench) {
 		b.Keep(bundle.bindingsLin.Len() + bundle.manifest.Len())
 	}
 }
+
+const BENCH_EXT_API_JSON: String = #"{"header":{"version_major":4,"version_minor":3,"version_patch":0},"classes":[{"name":"Node2D","inherits":"Node","is_instantiable":true,"enums":[],"methods":[{"name":"set_position","hash":743155724,"arguments":[{"name":"position","type":"Vector2"}]},{"name":"get_position","hash":3341600327,"return_value":{"type":"Vector2"},"arguments":[]}]},{"name":"Node","inherits":"","is_instantiable":true,"enums":[{"name":"ProcessMode","values":[{"name":"INHERIT","value":0},{"name":"ALWAYS","value":3}]}],"methods":[{"name":"get_child_count","hash":894402480,"return_value":{"type":"int"},"arguments":[]}]}]}"#
+
+@Bench
+fun BenchGenerateExtensionApiFromJson(b: ^testing.Bench) {
+	let opts = ApiCodegenOptions.Default()
+	b.Iter { =>
+		match GenerateExtensionApiFromJson(BENCH_EXT_API_JSON, opts) {
+			.Ok(code) => b.Keep(code.Len())
+			.Err(_) => b.Keep(0)
+		}
+	}
+}

@@ -1,0 +1,835 @@
+//! Godot 4.2-4.4 GDExtension runtime object, method-bind (`ptrcall`/`call`), singleton, and Variant ABI wrappers.
+
+import core.alloc
+import core.ffi
+import std.ffi as sffi
+
+// --- GDExtension Runtime Object & Method-Bind Proc Names ---
+
+pub const GDEXTENSION_PROC_CLASSDB_GET_METHOD_BIND: String = "classdb_get_method_bind"
+pub const GDEXTENSION_PROC_OBJECT_METHOD_BIND_PTRCALL: String = "object_method_bind_ptrcall"
+pub const GDEXTENSION_PROC_OBJECT_METHOD_BIND_CALL: String = "object_method_bind_call"
+pub const GDEXTENSION_PROC_CLASSDB_CONSTRUCT_OBJECT: String = "classdb_construct_object"
+pub const GDEXTENSION_PROC_CLASSDB_CONSTRUCT_OBJECT2: String = "classdb_construct_object2"
+pub const GDEXTENSION_PROC_OBJECT_DESTROY: String = "object_destroy"
+pub const GDEXTENSION_PROC_GLOBAL_GET_SINGLETON: String = "global_get_singleton"
+pub const GDEXTENSION_PROC_OBJECT_GET_INSTANCE_ID: String = "object_get_instance_id"
+pub const GDEXTENSION_PROC_OBJECT_SET_INSTANCE: String = "object_set_instance"
+pub const GDEXTENSION_PROC_OBJECT_GET_CLASS_NAME: String = "object_get_class_name"
+pub const GDEXTENSION_PROC_OBJECT_CAST_TO: String = "object_cast_to"
+pub const GDEXTENSION_PROC_CLASSDB_GET_CLASS_TAG: String = "classdb_get_class_tag"
+pub const GDEXTENSION_PROC_STRING_TO_UTF8_CHARS: String = "string_to_utf8_chars"
+pub const GDEXTENSION_PROC_VARIANT_NEW_NIL: String = "variant_new_nil"
+pub const GDEXTENSION_PROC_VARIANT_DESTROY: String = "variant_destroy"
+pub const GDEXTENSION_PROC_VARIANT_GET_TYPE: String = "variant_get_type"
+pub const GDEXTENSION_PROC_VARIANT_FROM_TYPE_CONSTRUCTOR: String = "get_variant_from_type_constructor"
+pub const GDEXTENSION_PROC_VARIANT_TO_TYPE_CONSTRUCTOR: String = "get_variant_to_type_constructor"
+
+// Opaque headroom for Godot `String`/`StringName` (pointer-sized) and `Variant` (24B float / 40B double).
+pub const RAW_GODOT_VARIANT_BYTES: I64 = 40
+const RAW_GODOT_OBJECT_STRING_BYTES: I64 = 24
+
+fun ResolveBindProc[F](iface: GDExtensionInterface, name: String) -> ffi.CFunc[F] ! GodotError {
+	match iface.Proc(name) {
+		// SAFETY: iface.Proc returned a non-null GDExtension proc pointer whose C ABI signature matches F per gdextension_interface.h.
+		.Some(raw) => .Ok(unsafe raw as ffi.CFunc[F])
+		.None => .Err(GodotError.New(.NotFound, "missing Godot GDExtension proc \"" + name + "\""))
+	}
+}
+
+fun ResolveOptionalBindProc[F](iface: GDExtensionInterface, name: String) -> ?ffi.CFunc[F] {
+	match iface.Proc(name) {
+		// SAFETY: iface.Proc returned a non-null GDExtension proc pointer whose C ABI signature matches F per gdextension_interface.h.
+		.Some(raw) => .Some(unsafe raw as ffi.CFunc[F])
+		.None => .None
+	}
+}
+
+/// Converts a non-OK `GDExtensionCallError` into a descriptive `GodotError`.
+pub fun CallErrorToGodotError(context: String, err: GDExtensionCallError) -> GodotError {
+	let label = match err.error {
+		0 => "ok"
+		1 => "invalid_method"
+		2 => "invalid_argument"
+		3 => "too_many_arguments"
+		4 => "too_few_arguments"
+		5 => "instance_is_null"
+		6 => "method_not_const"
+		_ => "unknown_call_error"
+	}
+	GodotError.New(.Internal, context + ": GDExtensionCallError " + label + " (code=" + (err.error as I64).ToString() +
+		", arg=" + (err.argument as I64).ToString() + ", expected=" +
+		(err.expected as I64).ToString() + ")")
+}
+
+/// Opaque handle to a resolved Godot `MethodBind` (`GDExtensionMethodBindPtr`).
+pub struct GodotMethodBind {
+	pub ptr: *ffi.CVoid
+}
+
+def GodotMethodBind {
+	/// Returns the raw non-null `GDExtensionMethodBindPtr`.
+	pub fun Raw(self) -> *ffi.CVoid {
+		self.ptr
+	}
+}
+
+/// Cached Godot 4.2-4.4 runtime object, method-bind, singleton, and Variant entry points
+/// resolved from `GDExtensionInterface.Proc`.
+pub struct ObjectBindApi {
+	pub iface: GDExtensionInterface
+	pub stringNameNewUtf8: ffi.CFunc[(*ffi.CVoid, *U8) -> Unit]
+	pub stringNewUtf8: ffi.CFunc[(*ffi.CVoid, *U8) -> Unit]
+	pub classdbGetMethodBind: ffi.CFunc[(*ffi.CVoid, *ffi.CVoid, I64) -> ?*ffi.CVoid]
+	pub objectMethodBindPtrcall: ffi.CFunc[(*ffi.CVoid, ?*ffi.CVoid, ?*?*ffi.CVoid, ?*ffi.CVoid) -> Unit]
+	pub objectMethodBindCall: ffi.CFunc[(*ffi.CVoid, ?*ffi.CVoid, ?*?*ffi.CVoid, I64, *ffi.CVoid, *GDExtensionCallError) -> Unit]
+	pub classdbConstructObject: ffi.CFunc[(*ffi.CVoid) -> ?*ffi.CVoid]
+	pub objectDestroy: ffi.CFunc[(*ffi.CVoid) -> Unit]
+	pub globalGetSingleton: ffi.CFunc[(*ffi.CVoid) -> ?*ffi.CVoid]
+	pub classdbConstructObject2: ?ffi.CFunc[(*ffi.CVoid) -> ?*ffi.CVoid] = .None
+	pub stringDestructor: ?ffi.CFunc[(*ffi.CVoid) -> Unit] = .None
+	pub stringNameDestructor: ?ffi.CFunc[(*ffi.CVoid) -> Unit] = .None
+	pub stringToUtf8Chars: ?ffi.CFunc[(*ffi.CVoid, ?*U8, I64) -> I64] = .None
+	pub objectGetInstanceId: ?ffi.CFunc[(*ffi.CVoid) -> U64] = .None
+	pub objectSetInstance: ?ffi.CFunc[(*ffi.CVoid, *ffi.CVoid, ?*ffi.CVoid) -> Unit] = .None
+	pub objectGetClassName: ?ffi.CFunc[(*ffi.CVoid, ?*ffi.CVoid, *ffi.CVoid) -> U8] = .None
+	pub objectCastTo: ?ffi.CFunc[(*ffi.CVoid, ?*ffi.CVoid) -> ?*ffi.CVoid] = .None
+	pub classdbGetClassTag: ?ffi.CFunc[(*ffi.CVoid) -> ?*ffi.CVoid] = .None
+	pub variantNewNil: ?ffi.CFunc[(*ffi.CVoid) -> Unit] = .None
+	pub variantDestroy: ?ffi.CFunc[(*ffi.CVoid) -> Unit] = .None
+	pub variantGetType: ?ffi.CFunc[(*ffi.CVoid) -> I32] = .None
+	pub variantFromTypeCtor: ?ffi.CFunc[(I32) -> ?*ffi.CVoid] = .None
+	pub variantToTypeCtor: ?ffi.CFunc[(I32) -> ?*ffi.CVoid] = .None
+}
+
+/// Alias matching Godot method table naming conventions.
+pub type GodotMethodTable = ObjectBindApi
+
+def ObjectBindApi {
+	/// Loads runtime object/method binding procs from `iface.getProcAddress`.
+	/// Returns `.Err(GodotError)` naming the first missing required proc without panicking.
+	pub fun New(iface: GDExtensionInterface) -> ObjectBindApi ! GodotError {
+		if iface.getProcAddress == .None {
+			return .Err(GodotError.New(.InvalidInput, "missing Godot GDExtension getProcAddress callback"))
+		}
+
+		let stringNameNewUtf8 = match ResolveBindProc[(*ffi.CVoid, *U8) -> Unit](iface, GDEXTENSION_PROC_STRING_NAME_NEW_UTF8) {
+			.Ok(f) => f
+			.Err(e) => return .Err(e)
+		}
+		let stringNewUtf8 = match ResolveBindProc[(*ffi.CVoid, *U8) -> Unit](iface, GDEXTENSION_PROC_STRING_NEW_UTF8) {
+			.Ok(f) => f
+			.Err(e) => return .Err(e)
+		}
+		let classdbGetMethodBind = match ResolveBindProc[(*ffi.CVoid, *ffi.CVoid, I64) -> ?*ffi.CVoid](iface, GDEXTENSION_PROC_CLASSDB_GET_METHOD_BIND) {
+			.Ok(f) => f
+			.Err(e) => return .Err(e)
+		}
+		let objectMethodBindPtrcall = match ResolveBindProc[(*ffi.CVoid, ?*ffi.CVoid, ?*?*ffi.CVoid, ?*ffi.CVoid) -> Unit](
+			iface,
+			GDEXTENSION_PROC_OBJECT_METHOD_BIND_PTRCALL,
+		) {
+			.Ok(f) => f
+			.Err(e) => return .Err(e)
+		}
+		let objectMethodBindCall = match ResolveBindProc[(*ffi.CVoid, ?*ffi.CVoid, ?*?*ffi.CVoid, I64, *ffi.CVoid, *GDExtensionCallError) -> Unit](
+			iface,
+			GDEXTENSION_PROC_OBJECT_METHOD_BIND_CALL,
+		) {
+			.Ok(f) => f
+			.Err(e) => return .Err(e)
+		}
+		let classdbConstructObject = match ResolveBindProc[(*ffi.CVoid) -> ?*ffi.CVoid](iface, GDEXTENSION_PROC_CLASSDB_CONSTRUCT_OBJECT) {
+			.Ok(f) => f
+			.Err(e) => return .Err(e)
+		}
+		let objectDestroy = match ResolveBindProc[(*ffi.CVoid) -> Unit](iface, GDEXTENSION_PROC_OBJECT_DESTROY) {
+			.Ok(f) => f
+			.Err(e) => return .Err(e)
+		}
+		let globalGetSingleton = match ResolveBindProc[(*ffi.CVoid) -> ?*ffi.CVoid](iface, GDEXTENSION_PROC_GLOBAL_GET_SINGLETON) {
+			.Ok(f) => f
+			.Err(e) => return .Err(e)
+		}
+
+		var stringDestructor: ?ffi.CFunc[(*ffi.CVoid) -> Unit] = .None
+		var stringNameDestructor: ?ffi.CFunc[(*ffi.CVoid) -> Unit] = .None
+		if let .Some(getPtrDtor) = ResolveOptionalBindProc[(I32) -> ?*ffi.CVoid](iface, GDEXTENSION_PROC_VARIANT_GET_PTR_DESTRUCTOR) {
+			// SAFETY: getPtrDtor matches variant_get_ptr_destructor ABI and receives a valid variant type code.
+			if let .Some(raw) = unsafe getPtrDtor.Call(GDExtensionVariantType.String.ToCode()) {
+				// SAFETY: non-null String destructor matches void(*)(void*).
+				stringDestructor = .Some(unsafe raw as ffi.CFunc[(*ffi.CVoid) -> Unit])
+			}
+			// SAFETY: getPtrDtor matches variant_get_ptr_destructor ABI and receives a valid variant type code.
+			if let .Some(raw) = unsafe getPtrDtor.Call(GDExtensionVariantType.StringName.ToCode()) {
+				// SAFETY: non-null StringName destructor matches void(*)(void*).
+				stringNameDestructor = .Some(unsafe raw as ffi.CFunc[(*ffi.CVoid) -> Unit])
+			}
+		}
+
+		.Ok(ObjectBindApi{
+			iface: iface
+			stringNameNewUtf8: stringNameNewUtf8
+			stringNewUtf8: stringNewUtf8
+			classdbGetMethodBind: classdbGetMethodBind
+			objectMethodBindPtrcall: objectMethodBindPtrcall
+			objectMethodBindCall: objectMethodBindCall
+			classdbConstructObject: classdbConstructObject
+			objectDestroy: objectDestroy
+			globalGetSingleton: globalGetSingleton
+			classdbConstructObject2: ResolveOptionalBindProc[(*ffi.CVoid) -> ?*ffi.CVoid](iface, GDEXTENSION_PROC_CLASSDB_CONSTRUCT_OBJECT2)
+			stringDestructor: stringDestructor
+			stringNameDestructor: stringNameDestructor
+			stringToUtf8Chars: ResolveOptionalBindProc[(*ffi.CVoid, ?*U8, I64) -> I64](iface, GDEXTENSION_PROC_STRING_TO_UTF8_CHARS)
+			objectGetInstanceId: ResolveOptionalBindProc[(*ffi.CVoid) -> U64](iface, GDEXTENSION_PROC_OBJECT_GET_INSTANCE_ID)
+			objectSetInstance: ResolveOptionalBindProc[(*ffi.CVoid, *ffi.CVoid, ?*ffi.CVoid) -> Unit](
+				iface,
+				GDEXTENSION_PROC_OBJECT_SET_INSTANCE,
+			)
+			objectGetClassName: ResolveOptionalBindProc[(*ffi.CVoid, ?*ffi.CVoid, *ffi.CVoid) -> U8](
+				iface,
+				GDEXTENSION_PROC_OBJECT_GET_CLASS_NAME,
+			)
+			objectCastTo: ResolveOptionalBindProc[(*ffi.CVoid, ?*ffi.CVoid) -> ?*ffi.CVoid](iface, GDEXTENSION_PROC_OBJECT_CAST_TO)
+			classdbGetClassTag: ResolveOptionalBindProc[(*ffi.CVoid) -> ?*ffi.CVoid](iface, GDEXTENSION_PROC_CLASSDB_GET_CLASS_TAG)
+			variantNewNil: ResolveOptionalBindProc[(*ffi.CVoid) -> Unit](iface, GDEXTENSION_PROC_VARIANT_NEW_NIL)
+			variantDestroy: ResolveOptionalBindProc[(*ffi.CVoid) -> Unit](iface, GDEXTENSION_PROC_VARIANT_DESTROY)
+			variantGetType: ResolveOptionalBindProc[(*ffi.CVoid) -> I32](iface, GDEXTENSION_PROC_VARIANT_GET_TYPE)
+			variantFromTypeCtor: ResolveOptionalBindProc[(I32) -> ?*ffi.CVoid](iface, GDEXTENSION_PROC_VARIANT_FROM_TYPE_CONSTRUCTOR)
+			variantToTypeCtor: ResolveOptionalBindProc[(I32) -> ?*ffi.CVoid](iface, GDEXTENSION_PROC_VARIANT_TO_TYPE_CONSTRUCTOR)
+		})
+	}
+
+	// --- Optional Capability Checks ---
+
+	pub fun HasConstructObject2(self) -> Bool {
+		self.classdbConstructObject2 != .None
+	}
+
+	pub fun HasInstanceId(self) -> Bool {
+		self.objectGetInstanceId != .None
+	}
+
+	pub fun HasSetInstance(self) -> Bool {
+		self.objectSetInstance != .None
+	}
+
+	pub fun HasGetClassName(self) -> Bool {
+		self.objectGetClassName != .None
+	}
+
+	pub fun HasStringToUtf8(self) -> Bool {
+		self.stringToUtf8Chars != .None
+	}
+
+	pub fun HasVariantHelpers(self) -> Bool {
+		self.variantNewNil != .None && self.variantDestroy != .None &&
+			self.variantGetType != .None && self.variantFromTypeCtor != .None &&
+			self.variantToTypeCtor != .None
+	}
+
+	// --- Raw Godot String / StringName Lifetime Helpers ---
+
+	/// Allocates zeroed opaque storage sized for a Godot `String` or `StringName`.
+	pub fun AllocRawString(self) -> *ffi.CVoid ! GodotError {
+		_ = self
+		// SAFETY: allocates a fixed-size opaque buffer with headroom for Godot String/StringName placement-new.
+		match unsafe alloc.TryAlloc[U8](RAW_GODOT_OBJECT_STRING_BYTES) {
+			.Some(p) => {
+				var i: I64 = 0
+				for i < RAW_GODOT_OBJECT_STRING_BYTES {
+					// SAFETY: i is strictly within [0, RAW_GODOT_OBJECT_STRING_BYTES).
+					unsafe {
+						p[i] = 0u8
+					}
+					i += 1
+				}
+				.Ok(p as *ffi.CVoid)
+			}
+			.None => .Err(GodotError.New(.Allocation, "godot: failed to allocate native String storage"))
+		}
+	}
+
+	/// Destroys (when a destructor proc is available) and frees a native `String` buffer.
+	pub fun FreeRawString(self, ptr: *ffi.CVoid) {
+		if let .Some(dtor) = self.stringDestructor {
+			// SAFETY: ptr holds a live Godot String initialized via stringNewUtf8 and is destroyed at most once.
+			unsafe dtor.Call(ptr)
+		}
+		// SAFETY: ptr was allocated by AllocRawString via alloc.TryAlloc[U8] and is freed exactly once.
+		unsafe alloc.Free(ptr as *U8)
+	}
+
+	/// Destroys (when a destructor proc is available) and frees a native `StringName` buffer.
+	pub fun FreeRawStringName(self, ptr: *ffi.CVoid) {
+		if let .Some(dtor) = self.stringNameDestructor {
+			// SAFETY: ptr holds a live Godot StringName initialized via stringNameNewUtf8 and is destroyed at most once.
+			unsafe dtor.Call(ptr)
+		}
+		// SAFETY: ptr was allocated by AllocRawString via alloc.TryAlloc[U8] and is freed exactly once.
+		unsafe alloc.Free(ptr as *U8)
+	}
+
+	/// Constructs an owned native Godot `StringName` from a UTF-8 Lin `String`.
+	pub fun NewRawStringName(self, value: String) -> *ffi.CVoid ! GodotError {
+		// SAFETY: ToCString returns an owned NUL-terminated UTF-8 buffer or .None on interior NUL/OOM.
+		let cstr = match unsafe sffi.ToCString(value) {
+			.Some(p) => p
+			.None => return .Err(GodotError.New(.InvalidInput, "godot: StringName contains interior NUL byte or failed to allocate"))
+		}
+		let storage = match self.AllocRawString() {
+			.Ok(p) => p
+			.Err(e) => {
+				// SAFETY: cstr was allocated by sffi.ToCString and is freed on storage allocation failure.
+				unsafe alloc.Free(cstr)
+				return .Err(e)
+			}
+		}
+		// SAFETY: storage is writable and cstr is a valid NUL-terminated UTF-8 string freed immediately after.
+		unsafe {
+			self.stringNameNewUtf8.Call(storage, cstr)
+			alloc.Free(cstr)
+		}
+		.Ok(storage)
+	}
+
+	/// Constructs an owned native Godot `String` from a UTF-8 Lin `String`.
+	pub fun NewRawString(self, value: String) -> *ffi.CVoid ! GodotError {
+		// SAFETY: ToCString returns an owned NUL-terminated UTF-8 buffer or .None on interior NUL/OOM.
+		let cstr = match unsafe sffi.ToCString(value) {
+			.Some(p) => p
+			.None => return .Err(GodotError.New(.InvalidInput, "godot: String contains interior NUL byte or failed to allocate"))
+		}
+		let storage = match self.AllocRawString() {
+			.Ok(p) => p
+			.Err(e) => {
+				// SAFETY: cstr was allocated by sffi.ToCString and is freed on storage allocation failure.
+				unsafe alloc.Free(cstr)
+				return .Err(e)
+			}
+		}
+		// SAFETY: storage is writable and cstr is a valid NUL-terminated UTF-8 string freed immediately after.
+		unsafe {
+			self.stringNewUtf8.Call(storage, cstr)
+			alloc.Free(cstr)
+		}
+		.Ok(storage)
+	}
+
+	/// Reads UTF-8 bytes from a native Godot `String` buffer into a Lin `String`.
+	pub fun ReadRawString(self, rawStr: *ffi.CVoid) -> String ! GodotError {
+		let toUtf8 = match self.stringToUtf8Chars {
+			.Some(f) => f
+			.None => return .Err(GodotError.New(
+				.NotFound,
+				"missing Godot GDExtension proc \"" + GDEXTENSION_PROC_STRING_TO_UTF8_CHARS + "\"",
+			))
+		}
+		// SAFETY: passing null buffer with length 0 queries the required UTF-8 byte count per gdextension_interface.h.
+		let n = unsafe toUtf8.Call(rawStr, .None, 0 as I64)
+		if n < 0 {
+			return .Err(GodotError.New(.Internal, "string_to_utf8_chars returned negative length"))
+		}
+		if n == 0 {
+			return .Ok("")
+		}
+		// SAFETY: allocates n bytes to receive UTF-8 characters from Godot String.
+		let buf = match unsafe alloc.TryAlloc[U8](n) {
+			.Some(p) => p
+			.None => return .Err(GodotError.New(.Allocation, "godot: failed to allocate UTF-8 decode buffer"))
+		}
+		defer {
+			// SAFETY: buf was allocated by alloc.TryAlloc[U8](n) and is freed once before returning.
+			unsafe alloc.Free(buf)
+		}
+		// SAFETY: buf has capacity for n bytes and rawStr is a valid Godot String pointer.
+		let written = unsafe toUtf8.Call(rawStr, .Some(buf), n)
+		let len = if written >= 0 && written <= n {
+			written
+		} else {
+			n
+		}
+		let out: List[U8] = []
+		var i: I64 = 0
+		for i < len {
+			// SAFETY: i is strictly within [0, len) <= n.
+			out.Push(unsafe buf[i])
+			i += 1
+		}
+		.Ok(String.FromBytes(out.AsSlice()))
+	}
+
+	// --- Raw Godot Variant Lifetime & Conversion Helpers ---
+
+	/// Allocates zeroed opaque storage sized for a Godot `Variant`.
+	pub fun AllocRawVariant(self) -> *ffi.CVoid ! GodotError {
+		_ = self
+		// SAFETY: allocates fixed-size zeroed buffer with headroom for Godot 4 Variant (24B float / 40B double).
+		match unsafe alloc.TryAlloc[U8](RAW_GODOT_VARIANT_BYTES) {
+			.Some(p) => {
+				var i: I64 = 0
+				for i < RAW_GODOT_VARIANT_BYTES {
+					// SAFETY: i is strictly within [0, RAW_GODOT_VARIANT_BYTES).
+					unsafe {
+						p[i] = 0u8
+					}
+					i += 1
+				}
+				.Ok(p as *ffi.CVoid)
+			}
+			.None => .Err(GodotError.New(.Allocation, "godot: failed to allocate native Variant storage"))
+		}
+	}
+
+	/// Allocates and initializes a native nil Godot `Variant`.
+	pub fun NewRawVariantNil(self) -> *ffi.CVoid ! GodotError {
+		let storage = match self.AllocRawVariant() {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		if let .Some(newNil) = self.variantNewNil {
+			// SAFETY: storage is writable RAW_GODOT_VARIANT_BYTES memory.
+			unsafe newNil.Call(storage)
+		}
+		.Ok(storage)
+	}
+
+	/// Destroys (when `variant_destroy` is available) and frees a native Godot `Variant` buffer.
+	pub fun FreeRawVariant(self, ptr: *ffi.CVoid) {
+		if let .Some(dtor) = self.variantDestroy {
+			// SAFETY: ptr holds an initialized Godot Variant and is destroyed exactly once.
+			unsafe dtor.Call(ptr)
+		}
+		// SAFETY: ptr was allocated by AllocRawVariant via alloc.TryAlloc[U8].
+		unsafe alloc.Free(ptr as *U8)
+	}
+
+	/// Queries the `GDExtensionVariantType` tag of a native Godot `Variant`.
+	pub fun VariantTypeOf(self, ptr: *ffi.CVoid) -> GDExtensionVariantType ! GodotError {
+		let getType = match self.variantGetType {
+			.Some(f) => f
+			.None => return .Err(GodotError.New(.NotFound, "missing Godot GDExtension proc \"" + GDEXTENSION_PROC_VARIANT_GET_TYPE + "\""))
+		}
+		// SAFETY: ptr points to an initialized Godot Variant.
+		let code = unsafe getType.Call(ptr)
+		match GDExtensionVariantType.FromCode(code) {
+			.Some(vt) => .Ok(vt)
+			.None => .Err(GodotError.New(.Internal, "unknown GDExtensionVariantType code: " + (code as I64).ToString()))
+		}
+	}
+
+	fun NewRawVariantFromPtr(self, typ: GDExtensionVariantType, srcPtr: *ffi.CVoid) -> *ffi.CVoid ! GodotError {
+		let getFrom = match self.variantFromTypeCtor {
+			.Some(f) => f
+			.None => return .Err(GodotError.New(
+				.NotFound,
+				"missing Godot GDExtension proc \"" + GDEXTENSION_PROC_VARIANT_FROM_TYPE_CONSTRUCTOR + "\"",
+			))
+		}
+		// SAFETY: getFrom matches get_variant_from_type_constructor ABI and receives a valid variant type code.
+		let ctorRaw = match unsafe getFrom.Call(typ.ToCode()) {
+			.Some(p) => p
+			.None => return .Err(GodotError.New(.NotFound, "no variant-from-type constructor for " + typ.ToString()))
+		}
+		let storage = match self.AllocRawVariant() {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		// SAFETY: ctorRaw matches GDExtensionVariantFromTypeConstructorFunc = void(*)(Variant*, void*).
+		let ctor = unsafe ctorRaw as ffi.CFunc[(*ffi.CVoid, *ffi.CVoid) -> Unit]
+		// SAFETY: storage is writable Variant storage and srcPtr points to a live value of type typ.
+		unsafe ctor.Call(storage, srcPtr)
+		.Ok(storage)
+	}
+
+	fun ReadRawVariantToPtr(
+		self,
+		typ: GDExtensionVariantType,
+		variantPtr: *ffi.CVoid,
+		dstPtr: *ffi.CVoid,
+	) -> Unit ! GodotError {
+		let getTo = match self.variantToTypeCtor {
+			.Some(f) => f
+			.None => return .Err(GodotError.New(
+				.NotFound,
+				"missing Godot GDExtension proc \"" + GDEXTENSION_PROC_VARIANT_TO_TYPE_CONSTRUCTOR + "\"",
+			))
+		}
+		// SAFETY: getTo matches get_variant_to_type_constructor ABI and receives a valid variant type code.
+		let ctorRaw = match unsafe getTo.Call(typ.ToCode()) {
+			.Some(p) => p
+			.None => return .Err(GodotError.New(.NotFound, "no variant-to-type constructor for " + typ.ToString()))
+		}
+		// SAFETY: ctorRaw matches GDExtensionTypeFromVariantConstructorFunc = void(*)(void*, Variant*).
+		let ctor = unsafe ctorRaw as ffi.CFunc[(*ffi.CVoid, *ffi.CVoid) -> Unit]
+		// SAFETY: dstPtr is writable storage for type typ and variantPtr points to an initialized Variant.
+		unsafe ctor.Call(dstPtr, variantPtr)
+		.Ok(.())
+	}
+
+	/// Wraps a Lin `I64` into an owned native Godot `Variant`.
+	pub fun NewRawVariantFromI64(self, value: I64) -> *ffi.CVoid ! GodotError {
+		var v = value
+		// SAFETY: &v stays live for the duration of NewRawVariantFromPtr.
+		self.NewRawVariantFromPtr(.Int, unsafe &v as *ffi.CVoid)
+	}
+
+	/// Wraps a Lin `F64` into an owned native Godot `Variant`.
+	pub fun NewRawVariantFromF64(self, value: F64) -> *ffi.CVoid ! GodotError {
+		var v = value
+		// SAFETY: &v stays live for the duration of NewRawVariantFromPtr.
+		self.NewRawVariantFromPtr(.Float, unsafe &v as *ffi.CVoid)
+	}
+
+	/// Wraps a Lin `Bool` into an owned native Godot `Variant`.
+	pub fun NewRawVariantFromBool(self, value: Bool) -> *ffi.CVoid ! GodotError {
+		var v: U8 = if value { 1u8 } else { 0u8 }
+		// SAFETY: &v stays live for the duration of NewRawVariantFromPtr.
+		self.NewRawVariantFromPtr(.Bool, unsafe &v as *ffi.CVoid)
+	}
+
+	/// Wraps a Lin `String` into an owned native Godot `Variant`.
+	pub fun NewRawVariantFromString(self, value: String) -> *ffi.CVoid ! GodotError {
+		let rawStr = match self.NewRawString(value) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer self.FreeRawString(rawStr)
+		self.NewRawVariantFromPtr(.String, rawStr)
+	}
+
+	/// Wraps a Godot `StringName` value into an owned native Godot `Variant`.
+	pub fun NewRawVariantFromStringName(self, value: String) -> *ffi.CVoid ! GodotError {
+		let rawSn = match self.NewRawStringName(value) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer self.FreeRawStringName(rawSn)
+		self.NewRawVariantFromPtr(.StringName, rawSn)
+	}
+
+	/// Wraps a Godot object pointer into an owned native Godot `Variant`.
+	pub fun NewRawVariantFromObject(self, obj: *ffi.CVoid) -> *ffi.CVoid ! GodotError {
+		var o: ?*ffi.CVoid = .Some(obj)
+		// SAFETY: &o stays live for the duration of NewRawVariantFromPtr.
+		self.NewRawVariantFromPtr(.Object, unsafe &o as *ffi.CVoid)
+	}
+
+	/// Extracts an `I64` from a native Godot `Variant`.
+	pub fun ReadVariantI64(self, variantPtr: *ffi.CVoid) -> I64 ! GodotError {
+		var out: I64 = 0
+		// SAFETY: &out stays live for the duration of ReadRawVariantToPtr.
+		match self.ReadRawVariantToPtr(.Int, variantPtr, unsafe &out as *ffi.CVoid) {
+			.Ok(_) => .Ok(out)
+			.Err(e) => .Err(e)
+		}
+	}
+
+	/// Extracts an `F64` from a native Godot `Variant`.
+	pub fun ReadVariantF64(self, variantPtr: *ffi.CVoid) -> F64 ! GodotError {
+		var out: F64 = 0.0
+		// SAFETY: &out stays live for the duration of ReadRawVariantToPtr.
+		match self.ReadRawVariantToPtr(.Float, variantPtr, unsafe &out as *ffi.CVoid) {
+			.Ok(_) => .Ok(out)
+			.Err(e) => .Err(e)
+		}
+	}
+
+	/// Extracts a `Bool` from a native Godot `Variant`.
+	pub fun ReadVariantBool(self, variantPtr: *ffi.CVoid) -> Bool ! GodotError {
+		var out: U8 = 0u8
+		// SAFETY: &out stays live for the duration of ReadRawVariantToPtr.
+		match self.ReadRawVariantToPtr(.Bool, variantPtr, unsafe &out as *ffi.CVoid) {
+			.Ok(_) => .Ok(out != 0u8)
+			.Err(e) => .Err(e)
+		}
+	}
+
+	/// Extracts a Lin `String` from a native Godot `Variant` of type `String`.
+	pub fun ReadVariantString(self, variantPtr: *ffi.CVoid) -> String ! GodotError {
+		let rawStr = match self.AllocRawString() {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer self.FreeRawString(rawStr)
+		match self.ReadRawVariantToPtr(.String, variantPtr, rawStr) {
+			.Ok(_) => {}
+			.Err(e) => return .Err(e)
+		}
+		self.ReadRawString(rawStr)
+	}
+
+	/// Extracts a Godot object pointer from a native Godot `Variant`.
+	pub fun ReadVariantObject(self, variantPtr: *ffi.CVoid) -> ?*ffi.CVoid ! GodotError {
+		var out: ?*ffi.CVoid = .None
+		// SAFETY: &out stays live for the duration of ReadRawVariantToPtr.
+		match self.ReadRawVariantToPtr(.Object, variantPtr, unsafe &out as *ffi.CVoid) {
+			.Ok(_) => .Ok(out)
+			.Err(e) => .Err(e)
+		}
+	}
+
+	// --- Core Runtime Object / MethodBind Operations ---
+
+	/// Resolves a built-in Godot method bind pointer via `classdb_get_method_bind`.
+	pub fun GetMethodBind(self, className: String, methodName: String, hash: I64) -> GodotMethodBind ! GodotError {
+		if className.Trim().Len() == 0 {
+			return .Err(GodotError.New(.InvalidInput, "class name must not be empty"))
+		}
+		if methodName.Trim().Len() == 0 {
+			return .Err(GodotError.New(.InvalidInput, "method name must not be empty"))
+		}
+		let clsPtr = match self.NewRawStringName(className) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer self.FreeRawStringName(clsPtr)
+		let methodPtr = match self.NewRawStringName(methodName) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer self.FreeRawStringName(methodPtr)
+		// SAFETY: clsPtr and methodPtr are live Godot StringName buffers during the call.
+		match unsafe self.classdbGetMethodBind.Call(clsPtr, methodPtr, hash) {
+			.Some(mb) => .Ok(GodotMethodBind{ ptr: mb })
+			.None => .Err(GodotError.New(
+				.NotFound,
+				"method bind not found: " + className + "." + methodName + " (hash=" + hash.ToString() + ")",
+			))
+		}
+	}
+
+	/// Invokes a bound method using `object_method_bind_ptrcall`.
+	/// Rejects a null `instance` handle with `.InvalidInput`.
+	pub fun Ptrcall(
+		self,
+		method: GodotMethodBind,
+		instance: ?*ffi.CVoid,
+		args: ?*?*ffi.CVoid,
+		ret: ?*ffi.CVoid,
+	) -> Unit ! GodotError {
+		if instance == .None {
+			return .Err(GodotError.New(.InvalidInput, "cannot invoke ptrcall on null Godot object handle"))
+		}
+		// SAFETY: caller guarantees args pointers match method signature and ret points to writable storage or null.
+		unsafe self.objectMethodBindPtrcall.Call(method.ptr, instance, args, ret)
+		.Ok(.())
+	}
+
+	/// Invokes a static bound method using `object_method_bind_ptrcall` with a null instance.
+	pub fun PtrcallStatic(self, method: GodotMethodBind, args: ?*?*ffi.CVoid, ret: ?*ffi.CVoid) {
+		// SAFETY: static Godot methods expect a null instance pointer; caller ensures args/ret match the method ABI.
+		unsafe self.objectMethodBindPtrcall.Call(method.ptr, .None, args, ret)
+	}
+
+	/// Invokes a bound method using `object_method_bind_call` and returns the raw `GDExtensionCallError`.
+	pub fun CallRaw(
+		self,
+		method: GodotMethodBind,
+		instance: ?*ffi.CVoid,
+		args: ?*?*ffi.CVoid,
+		argCount: I64,
+		retVariant: *ffi.CVoid,
+	) -> GDExtensionCallError ! GodotError {
+		if instance == .None {
+			return .Err(GodotError.New(.InvalidInput, "cannot invoke method call on null Godot object handle"))
+		}
+		if argCount < 0 {
+			return .Err(GodotError.New(.InvalidInput, "negative argument count in object_method_bind_call"))
+		}
+		var err = GDExtensionCallError{}
+		// SAFETY: method, instance, args (for argCount entries), retVariant, and &err stay valid during the call.
+		unsafe self.objectMethodBindCall.Call(method.ptr, instance, args, argCount, retVariant, &err)
+		.Ok(err)
+	}
+
+	/// Invokes a bound method using `object_method_bind_call` and converts non-OK `GDExtensionCallError` to `GodotError`.
+	pub fun Call(
+		self,
+		method: GodotMethodBind,
+		instance: ?*ffi.CVoid,
+		args: ?*?*ffi.CVoid,
+		argCount: I64,
+		retVariant: *ffi.CVoid,
+	) -> Unit ! GodotError {
+		let err = match self.CallRaw(method, instance, args, argCount, retVariant) {
+			.Ok(e) => e
+			.Err(e) => return .Err(e)
+		}
+		if err.error != GDEXTENSION_CALL_OK {
+			return .Err(CallErrorToGodotError("object_method_bind_call", err))
+		}
+		.Ok(.())
+	}
+
+	/// Constructs a new Godot object instance via `classdb_construct_object`.
+	pub fun ConstructObject(self, className: String) -> *ffi.CVoid ! GodotError {
+		if className.Trim().Len() == 0 {
+			return .Err(GodotError.New(.InvalidInput, "class name must not be empty"))
+		}
+		let clsPtr = match self.NewRawStringName(className) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer self.FreeRawStringName(clsPtr)
+		// SAFETY: clsPtr is a live Godot StringName buffer during the call.
+		match unsafe self.classdbConstructObject.Call(clsPtr) {
+			.Some(obj) => .Ok(obj)
+			.None => .Err(GodotError.New(.NotFound, "failed to construct Godot class \"" + className + "\""))
+		}
+	}
+
+	/// Constructs a new Godot object instance via `classdb_construct_object2` (Godot 4.4+).
+	pub fun ConstructObject2(self, className: String) -> *ffi.CVoid ! GodotError {
+		let ctor = match self.classdbConstructObject2 {
+			.Some(f) => f
+			.None => return .Err(GodotError.New(
+				.NotFound,
+				"missing Godot GDExtension proc \"" + GDEXTENSION_PROC_CLASSDB_CONSTRUCT_OBJECT2 + "\"",
+			))
+		}
+		if className.Trim().Len() == 0 {
+			return .Err(GodotError.New(.InvalidInput, "class name must not be empty"))
+		}
+		let clsPtr = match self.NewRawStringName(className) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer self.FreeRawStringName(clsPtr)
+		// SAFETY: clsPtr is a live Godot StringName buffer during the call.
+		match unsafe ctor.Call(clsPtr) {
+			.Some(obj) => .Ok(obj)
+			.None => .Err(GodotError.New(.NotFound, "failed to construct Godot class \"" + className + "\" (v2)"))
+		}
+	}
+
+	/// Destroys a Godot object instance via `object_destroy`. Rejects null handles.
+	pub fun DestroyObject(self, instance: ?*ffi.CVoid) -> Unit ! GodotError {
+		let ptr = match instance {
+			.Some(p) => p
+			.None => return .Err(GodotError.New(.InvalidInput, "cannot destroy null Godot object handle"))
+		}
+		// SAFETY: caller transfers ownership of a live GDExtensionObjectPtr created by ConstructObject.
+		unsafe self.objectDestroy.Call(ptr)
+		.Ok(.())
+	}
+
+	/// Looks up an engine singleton by name via `global_get_singleton`.
+	pub fun GetSingleton(self, singletonName: String) -> *ffi.CVoid ! GodotError {
+		if singletonName.Trim().Len() == 0 {
+			return .Err(GodotError.New(.InvalidInput, "singleton name must not be empty"))
+		}
+		let snPtr = match self.NewRawStringName(singletonName) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer self.FreeRawStringName(snPtr)
+		// SAFETY: snPtr is a live Godot StringName buffer during the call.
+		match unsafe self.globalGetSingleton.Call(snPtr) {
+			.Some(obj) => .Ok(obj)
+			.None => .Err(GodotError.New(.NotFound, "Godot singleton not found: \"" + singletonName + "\""))
+		}
+	}
+
+	/// Returns the unique Godot object instance ID via `object_get_instance_id`.
+	pub fun GetInstanceId(self, instance: ?*ffi.CVoid) -> U64 ! GodotError {
+		let getId = match self.objectGetInstanceId {
+			.Some(f) => f
+			.None => return .Err(GodotError.New(
+				.NotFound,
+				"missing Godot GDExtension proc \"" + GDEXTENSION_PROC_OBJECT_GET_INSTANCE_ID + "\"",
+			))
+		}
+		let ptr = match instance {
+			.Some(p) => p
+			.None => return .Err(GodotError.New(.InvalidInput, "cannot query instance ID of null Godot object handle"))
+		}
+		// SAFETY: ptr is a non-null live GDExtensionObjectPtr.
+		.Ok(unsafe getId.Call(ptr))
+	}
+
+	/// Binds an extension instance userdata pointer to a Godot object via `object_set_instance`.
+	pub fun SetInstance(
+		self,
+		instance: ?*ffi.CVoid,
+		className: String,
+		extensionInstance: ?*ffi.CVoid,
+	) -> Unit ! GodotError {
+		let setInst = match self.objectSetInstance {
+			.Some(f) => f
+			.None => return .Err(GodotError.New(.NotFound, "missing Godot GDExtension proc \"" + GDEXTENSION_PROC_OBJECT_SET_INSTANCE + "\""))
+		}
+		let ptr = match instance {
+			.Some(p) => p
+			.None => return .Err(GodotError.New(.InvalidInput, "cannot set instance on null Godot object handle"))
+		}
+		if className.Trim().Len() == 0 {
+			return .Err(GodotError.New(.InvalidInput, "class name must not be empty"))
+		}
+		let clsPtr = match self.NewRawStringName(className) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer self.FreeRawStringName(clsPtr)
+		// SAFETY: ptr and clsPtr remain valid during the call; extensionInstance lifetime is managed by caller.
+		unsafe setInst.Call(ptr, clsPtr, extensionInstance)
+		.Ok(.())
+	}
+
+	/// Queries the runtime Godot class name of `instance` via `object_get_class_name`.
+	pub fun GetClassName(self, instance: ?*ffi.CVoid) -> String ! GodotError {
+		let getCls = match self.objectGetClassName {
+			.Some(f) => f
+			.None => return .Err(GodotError.New(
+				.NotFound,
+				"missing Godot GDExtension proc \"" + GDEXTENSION_PROC_OBJECT_GET_CLASS_NAME + "\"",
+			))
+		}
+		let ptr = match instance {
+			.Some(p) => p
+			.None => return .Err(GodotError.New(.InvalidInput, "cannot query class name of null Godot object handle"))
+		}
+		let outSn = match self.AllocRawString() {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer self.FreeRawStringName(outSn)
+		// SAFETY: ptr is non-null, iface.library is passed as supplied, and outSn is writable StringName storage.
+		let ok = unsafe getCls.Call(ptr, self.iface.library, outSn)
+		if ok == 0u8 {
+			return .Err(GodotError.New(.Internal, "object_get_class_name returned false"))
+		}
+		self.ReadRawString(outSn)
+	}
+
+	/// Casts `instance` to `targetClass` via `classdb_get_class_tag` + `object_cast_to`.
+	pub fun CastTo(self, instance: ?*ffi.CVoid, targetClass: String) -> ?*ffi.CVoid ! GodotError {
+		let getTag = match self.classdbGetClassTag {
+			.Some(f) => f
+			.None => return .Err(GodotError.New(
+				.NotFound,
+				"missing Godot GDExtension proc \"" + GDEXTENSION_PROC_CLASSDB_GET_CLASS_TAG + "\"",
+			))
+		}
+		let castFn = match self.objectCastTo {
+			.Some(f) => f
+			.None => return .Err(GodotError.New(.NotFound, "missing Godot GDExtension proc \"" + GDEXTENSION_PROC_OBJECT_CAST_TO + "\""))
+		}
+		let ptr = match instance {
+			.Some(p) => p
+			.None => return .Err(GodotError.New(.InvalidInput, "cannot cast null Godot object handle"))
+		}
+		let clsPtr = match self.NewRawStringName(targetClass) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer self.FreeRawStringName(clsPtr)
+		// SAFETY: clsPtr is a live StringName during getTag.Call.
+		let tag = unsafe getTag.Call(clsPtr)
+		if tag == .None {
+			return .Err(GodotError.New(.NotFound, "class tag not found for \"" + targetClass + "\""))
+		}
+		// SAFETY: ptr is a live GDExtensionObjectPtr and tag came from classdb_get_class_tag.
+		.Ok(unsafe castFn.Call(ptr, tag))
+	}
+}
