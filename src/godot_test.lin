@@ -141,17 +141,26 @@ fun SeedLockfile(pkgDir: String, dstDir: String) {
 	}
 }
 
-fun RelPathFromDir(fromDir: String, targetDir: String) -> String {
-	let cleanTarget = if targetDir.StartsWith("./") {
-		targetDir.Slice(2, targetDir.Len())
-	} else {
-		targetDir
+fun IsAbsPath(p: String) -> Bool {
+	if p.StartsWith("/") || p.StartsWith("\\") {
+		return true
 	}
-	if fromDir.StartsWith("/") {
-		if targetDir.StartsWith("/") {
-			return targetDir
+	p.Len() >= 3 && p.ByteAt(1) == b':' && (p.ByteAt(2) == b'/' || p.ByteAt(2) == b'\\')
+}
+
+fun RelPathFromDir(fromDir: String, targetDir: String) -> String {
+	let fromNorm = fromDir.Replace("\\", "/")
+	let targetNorm = targetDir.Replace("\\", "/")
+	let cleanTarget = if targetNorm.StartsWith("./") {
+		targetNorm.Slice(2, targetNorm.Len())
+	} else {
+		targetNorm
+	}
+	if IsAbsPath(fromNorm) {
+		if IsAbsPath(targetNorm) {
+			return targetNorm
 		}
-		let cwd = os.Cwd().Ok() ?? "."
+		let cwd = (os.Cwd().Ok() ?? ".").Replace("\\", "/")
 		if cleanTarget == "" || cleanTarget == "." {
 			return cwd
 		}
@@ -159,7 +168,7 @@ fun RelPathFromDir(fromDir: String, targetDir: String) -> String {
 	}
 	let sb = StringBuilder.New()
 	var segCount: I64 = 0
-	for seg in fromDir.Split("/") {
+	for seg in fromNorm.Split("/") {
 		if seg != "" && seg != "." {
 			if segCount > 0 {
 				sb.Append("/")
