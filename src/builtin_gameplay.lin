@@ -1,0 +1,508 @@
+//! Godot `AudioStreamPlayer`, `Timer`, `Camera2D/3D`, and `CharacterBody2D/3D` wrappers.
+
+import core.ffi
+
+/// Typed wrapper for Godot 4 `AudioStreamPlayer` (inherits `Node` -> `Object`).
+pub struct AudioStreamPlayer {
+	pub ptr: ?*ffi.CVoid = .None
+}
+
+def AudioStreamPlayer {
+	pub fun FromRaw(ptr: ?*ffi.CVoid) -> AudioStreamPlayer {
+		AudioStreamPlayer{ ptr: ptr }
+	}
+
+	pub fun Null() -> AudioStreamPlayer {
+		AudioStreamPlayer{ ptr: .None }
+	}
+
+	pub fun Construct(api: ObjectBindApi) -> AudioStreamPlayer ! GodotError {
+		match api.ConstructObject("AudioStreamPlayer") {
+			.Ok(p) => .Ok(AudioStreamPlayer{ ptr: .Some(p) })
+			.Err(e) => .Err(e)
+		}
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.ptr != .None
+	}
+
+	pub fun Raw(self) -> ?*ffi.CVoid {
+		self.ptr
+	}
+
+	pub fun AsNode(self) -> Node {
+		Node{ ptr: self.ptr }
+	}
+
+	pub fun AsObject(self) -> Object {
+		Object{ ptr: self.ptr }
+	}
+
+	pub fun Play(self, api: ObjectBindApi, fromPosition: F64) -> Unit ! GodotError {
+		Ptrcall1F64ArgVoid(api, "AudioStreamPlayer", "play", HASH_AUDIO_STREAM_PLAYER_PLAY, self.ptr, fromPosition)
+	}
+
+	pub fun Stop(self, api: ObjectBindApi) -> Unit ! GodotError {
+		Ptrcall0Void(api, "AudioStreamPlayer", "stop", HASH_AUDIO_STREAM_PLAYER_STOP, self.ptr)
+	}
+
+	pub fun IsPlaying(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(api, "AudioStreamPlayer", "is_playing", HASH_AUDIO_STREAM_PLAYER_IS_PLAYING, self.ptr)
+	}
+
+	pub fun GetVolumeDb(self, api: ObjectBindApi) -> F64 ! GodotError {
+		Ptrcall0F64(api, "AudioStreamPlayer", "get_volume_db", HASH_AUDIO_STREAM_PLAYER_GET_VOLUME_DB, self.ptr)
+	}
+
+	pub fun SetVolumeDb(self, api: ObjectBindApi, volumeDb: F64) -> Unit ! GodotError {
+		Ptrcall1F64ArgVoid(
+			api,
+			"AudioStreamPlayer",
+			"set_volume_db",
+			HASH_AUDIO_STREAM_PLAYER_SET_VOLUME_DB,
+			self.ptr,
+			volumeDb,
+		)
+	}
+
+	pub fun GetPitchScale(self, api: ObjectBindApi) -> F64 ! GodotError {
+		Ptrcall0F64(api, "AudioStreamPlayer", "get_pitch_scale", HASH_AUDIO_STREAM_PLAYER_GET_PITCH_SCALE, self.ptr)
+	}
+
+	pub fun SetPitchScale(self, api: ObjectBindApi, pitchScale: F64) -> Unit ! GodotError {
+		Ptrcall1F64ArgVoid(
+			api,
+			"AudioStreamPlayer",
+			"set_pitch_scale",
+			HASH_AUDIO_STREAM_PLAYER_SET_PITCH_SCALE,
+			self.ptr,
+			pitchScale,
+		)
+	}
+
+	pub fun SetStreamPaused(self, api: ObjectBindApi, paused: Bool) -> Unit ! GodotError {
+		Ptrcall1BoolArgVoid(
+			api,
+			"AudioStreamPlayer",
+			"set_stream_paused",
+			HASH_AUDIO_STREAM_PLAYER_SET_STREAM_PAUSED,
+			self.ptr,
+			paused,
+		)
+	}
+
+	pub fun GetStreamPaused(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(
+			api,
+			"AudioStreamPlayer",
+			"get_stream_paused",
+			HASH_AUDIO_STREAM_PLAYER_GET_STREAM_PAUSED,
+			self.ptr,
+		)
+	}
+}
+
+// =========================================================================
+// 13. Timer
+// =========================================================================
+
+/// Typed wrapper for Godot 4 `Timer` (inherits `Node` -> `Object`).
+pub struct Timer {
+	pub ptr: ?*ffi.CVoid = .None
+}
+
+def Timer {
+	pub fun FromRaw(ptr: ?*ffi.CVoid) -> Timer {
+		Timer{ ptr: ptr }
+	}
+
+	pub fun Null() -> Timer {
+		Timer{ ptr: .None }
+	}
+
+	pub fun Construct(api: ObjectBindApi) -> Timer ! GodotError {
+		match api.ConstructObject("Timer") {
+			.Ok(p) => .Ok(Timer{ ptr: .Some(p) })
+			.Err(e) => .Err(e)
+		}
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.ptr != .None
+	}
+
+	pub fun Raw(self) -> ?*ffi.CVoid {
+		self.ptr
+	}
+
+	pub fun AsNode(self) -> Node {
+		Node{ ptr: self.ptr }
+	}
+
+	pub fun AsObject(self) -> Object {
+		Object{ ptr: self.ptr }
+	}
+
+	pub fun Start(self, api: ObjectBindApi, timeSec: F64) -> Unit ! GodotError {
+		Ptrcall1F64ArgVoid(api, "Timer", "start", HASH_TIMER_START, self.ptr, timeSec)
+	}
+
+	pub fun Stop(self, api: ObjectBindApi) -> Unit ! GodotError {
+		Ptrcall0Void(api, "Timer", "stop", HASH_TIMER_STOP, self.ptr)
+	}
+
+	pub fun IsStopped(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(api, "Timer", "is_stopped", HASH_TIMER_IS_STOPPED, self.ptr)
+	}
+
+	pub fun GetWaitTime(self, api: ObjectBindApi) -> F64 ! GodotError {
+		Ptrcall0F64(api, "Timer", "get_wait_time", HASH_TIMER_GET_WAIT_TIME, self.ptr)
+	}
+
+	pub fun SetWaitTime(self, api: ObjectBindApi, timeSec: F64) -> Unit ! GodotError {
+		Ptrcall1F64ArgVoid(api, "Timer", "set_wait_time", HASH_TIMER_SET_WAIT_TIME, self.ptr, timeSec)
+	}
+
+	pub fun GetTimeLeft(self, api: ObjectBindApi) -> F64 ! GodotError {
+		Ptrcall0F64(api, "Timer", "get_time_left", HASH_TIMER_GET_TIME_LEFT, self.ptr)
+	}
+
+	pub fun IsOneShot(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(api, "Timer", "is_one_shot", HASH_TIMER_IS_ONE_SHOT, self.ptr)
+	}
+
+	pub fun SetOneShot(self, api: ObjectBindApi, oneShot: Bool) -> Unit ! GodotError {
+		Ptrcall1BoolArgVoid(api, "Timer", "set_one_shot", HASH_TIMER_SET_ONE_SHOT, self.ptr, oneShot)
+	}
+
+	pub fun IsPaused(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(api, "Timer", "is_paused", HASH_TIMER_IS_PAUSED, self.ptr)
+	}
+
+	pub fun SetPaused(self, api: ObjectBindApi, paused: Bool) -> Unit ! GodotError {
+		Ptrcall1BoolArgVoid(api, "Timer", "set_paused", HASH_TIMER_SET_PAUSED, self.ptr, paused)
+	}
+}
+
+// =========================================================================
+// 14. Camera2D
+// =========================================================================
+
+/// Typed wrapper for Godot 4 `Camera2D` (inherits `Node2D` -> `Node` -> `Object`).
+pub struct Camera2D {
+	pub ptr: ?*ffi.CVoid = .None
+}
+
+def Camera2D {
+	pub fun FromRaw(ptr: ?*ffi.CVoid) -> Camera2D {
+		Camera2D{ ptr: ptr }
+	}
+
+	pub fun Null() -> Camera2D {
+		Camera2D{ ptr: .None }
+	}
+
+	pub fun Construct(api: ObjectBindApi) -> Camera2D ! GodotError {
+		match api.ConstructObject("Camera2D") {
+			.Ok(p) => .Ok(Camera2D{ ptr: .Some(p) })
+			.Err(e) => .Err(e)
+		}
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.ptr != .None
+	}
+
+	pub fun Raw(self) -> ?*ffi.CVoid {
+		self.ptr
+	}
+
+	pub fun AsNode2D(self) -> Node2D {
+		Node2D{ ptr: self.ptr }
+	}
+
+	pub fun AsNode(self) -> Node {
+		Node{ ptr: self.ptr }
+	}
+
+	pub fun AsObject(self) -> Object {
+		Object{ ptr: self.ptr }
+	}
+
+	pub fun MakeCurrent(self, api: ObjectBindApi) -> Unit ! GodotError {
+		Ptrcall0Void(api, "Camera2D", "make_current", HASH_CAMERA2D_MAKE_CURRENT, self.ptr)
+	}
+
+	pub fun IsCurrent(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(api, "Camera2D", "is_current", HASH_CAMERA2D_IS_CURRENT, self.ptr)
+	}
+
+	pub fun GetZoom(self, api: ObjectBindApi) -> Vector2 ! GodotError {
+		Ptrcall0Vec2(api, "Camera2D", "get_zoom", HASH_CAMERA2D_GET_ZOOM, self.ptr)
+	}
+
+	pub fun SetZoom(self, api: ObjectBindApi, zoom: Vector2) -> Unit ! GodotError {
+		Ptrcall1Vec2ArgVoid(api, "Camera2D", "set_zoom", HASH_CAMERA2D_SET_ZOOM, self.ptr, zoom)
+	}
+
+	pub fun GetOffset(self, api: ObjectBindApi) -> Vector2 ! GodotError {
+		Ptrcall0Vec2(api, "Camera2D", "get_offset", HASH_CAMERA2D_GET_OFFSET, self.ptr)
+	}
+
+	pub fun SetOffset(self, api: ObjectBindApi, offset: Vector2) -> Unit ! GodotError {
+		Ptrcall1Vec2ArgVoid(api, "Camera2D", "set_offset", HASH_CAMERA2D_SET_OFFSET, self.ptr, offset)
+	}
+
+	pub fun ResetSmoothing(self, api: ObjectBindApi) -> Unit ! GodotError {
+		Ptrcall0Void(api, "Camera2D", "reset_smoothing", HASH_CAMERA2D_RESET_SMOOTHING, self.ptr)
+	}
+
+	pub fun GetEnabled(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(api, "Camera2D", "is_enabled", HASH_CAMERA2D_GET_ENABLED, self.ptr)
+	}
+
+	pub fun SetEnabled(self, api: ObjectBindApi, enabled: Bool) -> Unit ! GodotError {
+		Ptrcall1BoolArgVoid(api, "Camera2D", "set_enabled", HASH_CAMERA2D_SET_ENABLED, self.ptr, enabled)
+	}
+}
+
+// =========================================================================
+// 15. Camera3D
+// =========================================================================
+
+/// Typed wrapper for Godot 4 `Camera3D` (inherits `Node3D` -> `Node` -> `Object`).
+pub struct Camera3D {
+	pub ptr: ?*ffi.CVoid = .None
+}
+
+def Camera3D {
+	pub fun FromRaw(ptr: ?*ffi.CVoid) -> Camera3D {
+		Camera3D{ ptr: ptr }
+	}
+
+	pub fun Null() -> Camera3D {
+		Camera3D{ ptr: .None }
+	}
+
+	pub fun Construct(api: ObjectBindApi) -> Camera3D ! GodotError {
+		match api.ConstructObject("Camera3D") {
+			.Ok(p) => .Ok(Camera3D{ ptr: .Some(p) })
+			.Err(e) => .Err(e)
+		}
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.ptr != .None
+	}
+
+	pub fun Raw(self) -> ?*ffi.CVoid {
+		self.ptr
+	}
+
+	pub fun AsNode3D(self) -> Node3D {
+		Node3D{ ptr: self.ptr }
+	}
+
+	pub fun AsNode(self) -> Node {
+		Node{ ptr: self.ptr }
+	}
+
+	pub fun AsObject(self) -> Object {
+		Object{ ptr: self.ptr }
+	}
+
+	pub fun MakeCurrent(self, api: ObjectBindApi) -> Unit ! GodotError {
+		Ptrcall0Void(api, "Camera3D", "make_current", HASH_CAMERA3D_MAKE_CURRENT, self.ptr)
+	}
+
+	pub fun IsCurrent(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(api, "Camera3D", "is_current", HASH_CAMERA3D_IS_CURRENT, self.ptr)
+	}
+
+	pub fun GetFov(self, api: ObjectBindApi) -> F64 ! GodotError {
+		Ptrcall0F64(api, "Camera3D", "get_fov", HASH_CAMERA3D_GET_FOV, self.ptr)
+	}
+
+	pub fun SetFov(self, api: ObjectBindApi, fov: F64) -> Unit ! GodotError {
+		Ptrcall1F64ArgVoid(api, "Camera3D", "set_fov", HASH_CAMERA3D_SET_FOV, self.ptr, fov)
+	}
+
+	pub fun GetNear(self, api: ObjectBindApi) -> F64 ! GodotError {
+		Ptrcall0F64(api, "Camera3D", "get_near", HASH_CAMERA3D_GET_NEAR, self.ptr)
+	}
+
+	pub fun SetNear(self, api: ObjectBindApi, near: F64) -> Unit ! GodotError {
+		Ptrcall1F64ArgVoid(api, "Camera3D", "set_near", HASH_CAMERA3D_SET_NEAR, self.ptr, near)
+	}
+
+	pub fun GetFar(self, api: ObjectBindApi) -> F64 ! GodotError {
+		Ptrcall0F64(api, "Camera3D", "get_far", HASH_CAMERA3D_GET_FAR, self.ptr)
+	}
+
+	pub fun SetFar(self, api: ObjectBindApi, far: F64) -> Unit ! GodotError {
+		Ptrcall1F64ArgVoid(api, "Camera3D", "set_far", HASH_CAMERA3D_SET_FAR, self.ptr, far)
+	}
+}
+
+// =========================================================================
+// 16. CharacterBody2D
+// =========================================================================
+
+/// Typed wrapper for Godot 4 `CharacterBody2D` (inherits `Node2D` -> `Node` -> `Object`).
+pub struct CharacterBody2D {
+	pub ptr: ?*ffi.CVoid = .None
+}
+
+def CharacterBody2D {
+	pub fun FromRaw(ptr: ?*ffi.CVoid) -> CharacterBody2D {
+		CharacterBody2D{ ptr: ptr }
+	}
+
+	pub fun Null() -> CharacterBody2D {
+		CharacterBody2D{ ptr: .None }
+	}
+
+	pub fun Construct(api: ObjectBindApi) -> CharacterBody2D ! GodotError {
+		match api.ConstructObject("CharacterBody2D") {
+			.Ok(p) => .Ok(CharacterBody2D{ ptr: .Some(p) })
+			.Err(e) => .Err(e)
+		}
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.ptr != .None
+	}
+
+	pub fun Raw(self) -> ?*ffi.CVoid {
+		self.ptr
+	}
+
+	pub fun AsNode2D(self) -> Node2D {
+		Node2D{ ptr: self.ptr }
+	}
+
+	pub fun AsNode(self) -> Node {
+		Node{ ptr: self.ptr }
+	}
+
+	pub fun AsObject(self) -> Object {
+		Object{ ptr: self.ptr }
+	}
+
+	pub fun MoveAndSlide(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(api, "CharacterBody2D", "move_and_slide", HASH_CHARACTER_BODY2D_MOVE_AND_SLIDE, self.ptr)
+	}
+
+	pub fun IsOnFloor(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(api, "CharacterBody2D", "is_on_floor", HASH_CHARACTER_BODY2D_IS_ON_FLOOR, self.ptr)
+	}
+
+	pub fun IsOnWall(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(api, "CharacterBody2D", "is_on_wall", HASH_CHARACTER_BODY2D_IS_ON_WALL, self.ptr)
+	}
+
+	pub fun IsOnCeiling(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(api, "CharacterBody2D", "is_on_ceiling", HASH_CHARACTER_BODY2D_IS_ON_CEILING, self.ptr)
+	}
+
+	pub fun GetVelocity(self, api: ObjectBindApi) -> Vector2 ! GodotError {
+		Ptrcall0Vec2(api, "CharacterBody2D", "get_velocity", HASH_CHARACTER_BODY2D_GET_VELOCITY, self.ptr)
+	}
+
+	pub fun SetVelocity(self, api: ObjectBindApi, velocity: Vector2) -> Unit ! GodotError {
+		Ptrcall1Vec2ArgVoid(
+			api,
+			"CharacterBody2D",
+			"set_velocity",
+			HASH_CHARACTER_BODY2D_SET_VELOCITY,
+			self.ptr,
+			velocity,
+		)
+	}
+
+	pub fun GetFloorNormal(self, api: ObjectBindApi) -> Vector2 ! GodotError {
+		Ptrcall0Vec2(api, "CharacterBody2D", "get_floor_normal", HASH_CHARACTER_BODY2D_GET_FLOOR_NORMAL, self.ptr)
+	}
+}
+
+// =========================================================================
+// 17. CharacterBody3D
+// =========================================================================
+
+/// Typed wrapper for Godot 4 `CharacterBody3D` (inherits `Node3D` -> `Node` -> `Object`).
+pub struct CharacterBody3D {
+	pub ptr: ?*ffi.CVoid = .None
+}
+
+def CharacterBody3D {
+	pub fun FromRaw(ptr: ?*ffi.CVoid) -> CharacterBody3D {
+		CharacterBody3D{ ptr: ptr }
+	}
+
+	pub fun Null() -> CharacterBody3D {
+		CharacterBody3D{ ptr: .None }
+	}
+
+	pub fun Construct(api: ObjectBindApi) -> CharacterBody3D ! GodotError {
+		match api.ConstructObject("CharacterBody3D") {
+			.Ok(p) => .Ok(CharacterBody3D{ ptr: .Some(p) })
+			.Err(e) => .Err(e)
+		}
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.ptr != .None
+	}
+
+	pub fun Raw(self) -> ?*ffi.CVoid {
+		self.ptr
+	}
+
+	pub fun AsNode3D(self) -> Node3D {
+		Node3D{ ptr: self.ptr }
+	}
+
+	pub fun AsNode(self) -> Node {
+		Node{ ptr: self.ptr }
+	}
+
+	pub fun AsObject(self) -> Object {
+		Object{ ptr: self.ptr }
+	}
+
+	pub fun MoveAndSlide(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(api, "CharacterBody3D", "move_and_slide", HASH_CHARACTER_BODY3D_MOVE_AND_SLIDE, self.ptr)
+	}
+
+	pub fun IsOnFloor(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(api, "CharacterBody3D", "is_on_floor", HASH_CHARACTER_BODY3D_IS_ON_FLOOR, self.ptr)
+	}
+
+	pub fun IsOnWall(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(api, "CharacterBody3D", "is_on_wall", HASH_CHARACTER_BODY3D_IS_ON_WALL, self.ptr)
+	}
+
+	pub fun IsOnCeiling(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(api, "CharacterBody3D", "is_on_ceiling", HASH_CHARACTER_BODY3D_IS_ON_CEILING, self.ptr)
+	}
+
+	pub fun GetVelocity(self, api: ObjectBindApi) -> Vector3 ! GodotError {
+		Ptrcall0Vec3(api, "CharacterBody3D", "get_velocity", HASH_CHARACTER_BODY3D_GET_VELOCITY, self.ptr)
+	}
+
+	pub fun SetVelocity(self, api: ObjectBindApi, velocity: Vector3) -> Unit ! GodotError {
+		Ptrcall1Vec3ArgVoid(
+			api,
+			"CharacterBody3D",
+			"set_velocity",
+			HASH_CHARACTER_BODY3D_SET_VELOCITY,
+			self.ptr,
+			velocity,
+		)
+	}
+
+	pub fun GetFloorNormal(self, api: ObjectBindApi) -> Vector3 ! GodotError {
+		Ptrcall0Vec3(api, "CharacterBody3D", "get_floor_normal", HASH_CHARACTER_BODY3D_GET_FLOOR_NORMAL, self.ptr)
+	}
+}

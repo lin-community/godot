@@ -1,0 +1,486 @@
+//! Godot `Object`, `RefCounted`, `Node`, `Node2D`, `Node3D`, and `Control` wrappers.
+
+import core.ffi
+
+/// Typed wrapper for Godot 4 `Object`.
+pub struct Object {
+	pub ptr: ?*ffi.CVoid = .None
+}
+
+def Object {
+	pub fun FromRaw(ptr: ?*ffi.CVoid) -> Object {
+		Object{ ptr: ptr }
+	}
+
+	pub fun Null() -> Object {
+		Object{ ptr: .None }
+	}
+
+	pub fun Construct(api: ObjectBindApi) -> Object ! GodotError {
+		match api.ConstructObject("Object") {
+			.Ok(p) => .Ok(Object{ ptr: .Some(p) })
+			.Err(e) => .Err(e)
+		}
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.ptr != .None
+	}
+
+	pub fun Raw(self) -> ?*ffi.CVoid {
+		self.ptr
+	}
+
+	pub fun ClassName(self) -> String {
+		_ = self
+		"Object"
+	}
+
+	pub fun Destroy(var self, api: ObjectBindApi) -> Unit ! GodotError {
+		let res = api.DestroyObject(self.ptr)
+		if res.Ok() != .None {
+			self.ptr = .None
+		}
+		res
+	}
+
+	pub fun GetClass(self, api: ObjectBindApi) -> String ! GodotError {
+		Ptrcall0String(api, "Object", "get_class", HASH_OBJECT_GET_CLASS, self.ptr)
+	}
+
+	pub fun IsClass(self, api: ObjectBindApi, className: String) -> Bool ! GodotError {
+		Ptrcall1StringNameRetBool(api, "Object", "is_class", HASH_OBJECT_IS_CLASS, self.ptr, className)
+	}
+
+	pub fun GetInstanceId(self, api: ObjectBindApi) -> U64 ! GodotError {
+		if api.HasInstanceId() {
+			return api.GetInstanceId(self.ptr)
+		}
+		match Ptrcall0I64(api, "Object", "get_instance_id", HASH_OBJECT_GET_INSTANCE_ID, self.ptr) {
+			.Ok(v) => .Ok(v as U64)
+			.Err(e) => .Err(e)
+		}
+	}
+
+	pub fun MakeSignal(self, signalName: String) -> Signal {
+		Signal.New(self.ptr, signalName)
+	}
+
+	pub fun MakeCallable(self, methodName: String) -> Callable {
+		Callable.New(self.ptr, methodName)
+	}
+
+	pub fun Connect(self, api: ObjectBindApi, signalName: String, callable: Callable, flags: I64) -> I64 ! GodotError {
+		Signal.New(self.ptr, signalName).Connect(api, callable, flags)
+	}
+
+	pub fun Disconnect(self, api: ObjectBindApi, signalName: String, callable: Callable) -> Unit ! GodotError {
+		Signal.New(self.ptr, signalName).Disconnect(api, callable)
+	}
+
+	pub fun IsConnected(self, api: ObjectBindApi, signalName: String, callable: Callable) -> Bool ! GodotError {
+		Signal.New(self.ptr, signalName).IsConnected(api, callable)
+	}
+
+	pub fun EmitSignal(self, api: ObjectBindApi, signalName: String, extraArgs: List[*ffi.CVoid]) -> I64 ! GodotError {
+		Signal.New(self.ptr, signalName).Emit(api, extraArgs)
+	}
+
+	pub fun CallMethod(
+		self,
+		api: ObjectBindApi,
+		methodName: String,
+		extraArgs: List[*ffi.CVoid],
+	) -> *ffi.CVoid ! GodotError {
+		Callable.New(self.ptr, methodName).Call(api, extraArgs)
+	}
+}
+
+// =========================================================================
+// 2. RefCounted
+// =========================================================================
+
+/// Typed wrapper for Godot 4 `RefCounted` (inherits `Object`).
+pub struct RefCounted {
+	pub ptr: ?*ffi.CVoid = .None
+}
+
+def RefCounted {
+	pub fun FromRaw(ptr: ?*ffi.CVoid) -> RefCounted {
+		RefCounted{ ptr: ptr }
+	}
+
+	pub fun Null() -> RefCounted {
+		RefCounted{ ptr: .None }
+	}
+
+	pub fun Construct(api: ObjectBindApi) -> RefCounted ! GodotError {
+		match api.ConstructObject("RefCounted") {
+			.Ok(p) => .Ok(RefCounted{ ptr: .Some(p) })
+			.Err(e) => .Err(e)
+		}
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.ptr != .None
+	}
+
+	pub fun Raw(self) -> ?*ffi.CVoid {
+		self.ptr
+	}
+
+	pub fun AsObject(self) -> Object {
+		Object{ ptr: self.ptr }
+	}
+
+	pub fun InitRef(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(api, "RefCounted", "init_ref", HASH_REF_COUNTED_INIT_REF, self.ptr)
+	}
+
+	pub fun Reference(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(api, "RefCounted", "reference", HASH_REF_COUNTED_REFERENCE, self.ptr)
+	}
+
+	pub fun Unreference(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(api, "RefCounted", "unreference", HASH_REF_COUNTED_UNREFERENCE, self.ptr)
+	}
+
+	pub fun GetReferenceCount(self, api: ObjectBindApi) -> I64 ! GodotError {
+		Ptrcall0I64(api, "RefCounted", "get_reference_count", HASH_REF_COUNTED_GET_REFERENCE_COUNT, self.ptr)
+	}
+}
+
+// =========================================================================
+// 3. Node
+// =========================================================================
+
+/// Typed wrapper for Godot 4 `Node` (inherits `Object`).
+pub struct Node {
+	pub ptr: ?*ffi.CVoid = .None
+}
+
+def Node {
+	pub fun FromRaw(ptr: ?*ffi.CVoid) -> Node {
+		Node{ ptr: ptr }
+	}
+
+	pub fun Null() -> Node {
+		Node{ ptr: .None }
+	}
+
+	pub fun Construct(api: ObjectBindApi) -> Node ! GodotError {
+		match api.ConstructObject("Node") {
+			.Ok(p) => .Ok(Node{ ptr: .Some(p) })
+			.Err(e) => .Err(e)
+		}
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.ptr != .None
+	}
+
+	pub fun Raw(self) -> ?*ffi.CVoid {
+		self.ptr
+	}
+
+	pub fun AsObject(self) -> Object {
+		Object{ ptr: self.ptr }
+	}
+
+	pub fun Destroy(var self, api: ObjectBindApi) -> Unit ! GodotError {
+		let res = api.DestroyObject(self.ptr)
+		if res.Ok() != .None {
+			self.ptr = .None
+		}
+		res
+	}
+
+	pub fun GetName(self, api: ObjectBindApi) -> String ! GodotError {
+		Ptrcall0StringName(api, "Node", "get_name", HASH_NODE_GET_NAME, self.ptr)
+	}
+
+	pub fun SetName(self, api: ObjectBindApi, name: String) -> Unit ! GodotError {
+		Ptrcall1StringNameArgVoid(api, "Node", "set_name", HASH_NODE_SET_NAME, self.ptr, name)
+	}
+
+	pub fun AddChild(self, api: ObjectBindApi, child: Node) -> Unit ! GodotError {
+		let childPtr = match child.ptr {
+			.Some(p) => p
+			.None => return .Err(GodotError.New(.InvalidInput, "cannot add null child Node"))
+		}
+		var arg: ?*ffi.CVoid = .Some(childPtr)
+		// SAFETY: &arg holds one GDExtensionObjectPtr during Ptrcall1Raw.
+		Ptrcall1Raw(api, "Node", "add_child", HASH_NODE_ADD_CHILD, self.ptr, unsafe &arg as *ffi.CVoid, .None)
+	}
+
+	pub fun RemoveChild(self, api: ObjectBindApi, child: Node) -> Unit ! GodotError {
+		let childPtr = match child.ptr {
+			.Some(p) => p
+			.None => return .Err(GodotError.New(.InvalidInput, "cannot remove null child Node"))
+		}
+		var arg: ?*ffi.CVoid = .Some(childPtr)
+		// SAFETY: &arg holds one GDExtensionObjectPtr during Ptrcall1Raw.
+		Ptrcall1Raw(api, "Node", "remove_child", HASH_NODE_REMOVE_CHILD, self.ptr, unsafe &arg as *ffi.CVoid, .None)
+	}
+
+	pub fun GetChildCount(self, api: ObjectBindApi) -> I64 ! GodotError {
+		Ptrcall0I64(api, "Node", "get_child_count", HASH_NODE_GET_CHILD_COUNT, self.ptr)
+	}
+
+	pub fun QueueFree(self, api: ObjectBindApi) -> Unit ! GodotError {
+		Ptrcall0Void(api, "Node", "queue_free", HASH_NODE_QUEUE_FREE, self.ptr)
+	}
+
+	pub fun IsInsideTree(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(api, "Node", "is_inside_tree", HASH_NODE_IS_INSIDE_TREE, self.ptr)
+	}
+
+	pub fun GetProcessMode(self, api: ObjectBindApi) -> I64 ! GodotError {
+		Ptrcall0I64(api, "Node", "get_process_mode", HASH_NODE_GET_PROCESS_MODE, self.ptr)
+	}
+
+	pub fun SetProcessMode(self, api: ObjectBindApi, mode: I64) -> Unit ! GodotError {
+		Ptrcall1I64ArgVoid(api, "Node", "set_process_mode", HASH_NODE_SET_PROCESS_MODE, self.ptr, mode)
+	}
+
+	pub fun GetTree(self, api: ObjectBindApi) -> SceneTree ! GodotError {
+		match Ptrcall0Obj(api, "Node", "get_tree", HASH_NODE_GET_TREE, self.ptr) {
+			.Ok(p) => .Ok(SceneTree{ ptr: p })
+			.Err(e) => .Err(e)
+		}
+	}
+}
+
+// =========================================================================
+// 4. Node2D
+// =========================================================================
+
+/// Typed wrapper for Godot 4 `Node2D` (inherits `Node` -> `Object`).
+pub struct Node2D {
+	pub ptr: ?*ffi.CVoid = .None
+}
+
+def Node2D {
+	pub fun FromRaw(ptr: ?*ffi.CVoid) -> Node2D {
+		Node2D{ ptr: ptr }
+	}
+
+	pub fun Null() -> Node2D {
+		Node2D{ ptr: .None }
+	}
+
+	pub fun Construct(api: ObjectBindApi) -> Node2D ! GodotError {
+		match api.ConstructObject("Node2D") {
+			.Ok(p) => .Ok(Node2D{ ptr: .Some(p) })
+			.Err(e) => .Err(e)
+		}
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.ptr != .None
+	}
+
+	pub fun Raw(self) -> ?*ffi.CVoid {
+		self.ptr
+	}
+
+	pub fun AsNode(self) -> Node {
+		Node{ ptr: self.ptr }
+	}
+
+	pub fun AsObject(self) -> Object {
+		Object{ ptr: self.ptr }
+	}
+
+	pub fun GetPosition(self, api: ObjectBindApi) -> Vector2 ! GodotError {
+		Ptrcall0Vec2(api, "Node2D", "get_position", HASH_NODE2D_GET_POSITION, self.ptr)
+	}
+
+	pub fun SetPosition(self, api: ObjectBindApi, pos: Vector2) -> Unit ! GodotError {
+		Ptrcall1Vec2ArgVoid(api, "Node2D", "set_position", HASH_NODE2D_SET_POSITION, self.ptr, pos)
+	}
+
+	pub fun GetRotation(self, api: ObjectBindApi) -> F64 ! GodotError {
+		Ptrcall0F64(api, "Node2D", "get_rotation", HASH_NODE2D_GET_ROTATION, self.ptr)
+	}
+
+	pub fun SetRotation(self, api: ObjectBindApi, radians: F64) -> Unit ! GodotError {
+		Ptrcall1F64ArgVoid(api, "Node2D", "set_rotation", HASH_NODE2D_SET_ROTATION, self.ptr, radians)
+	}
+
+	pub fun GetScale(self, api: ObjectBindApi) -> Vector2 ! GodotError {
+		Ptrcall0Vec2(api, "Node2D", "get_scale", HASH_NODE2D_GET_SCALE, self.ptr)
+	}
+
+	pub fun SetScale(self, api: ObjectBindApi, scale: Vector2) -> Unit ! GodotError {
+		Ptrcall1Vec2ArgVoid(api, "Node2D", "set_scale", HASH_NODE2D_SET_SCALE, self.ptr, scale)
+	}
+
+	pub fun MoveLocalX(self, api: ObjectBindApi, delta: F64) -> Unit ! GodotError {
+		Ptrcall1F64ArgVoid(api, "Node2D", "move_local_x", HASH_NODE2D_MOVE_LOCAL_X, self.ptr, delta)
+	}
+
+	pub fun MoveLocalY(self, api: ObjectBindApi, delta: F64) -> Unit ! GodotError {
+		Ptrcall1F64ArgVoid(api, "Node2D", "move_local_y", HASH_NODE2D_MOVE_LOCAL_Y, self.ptr, delta)
+	}
+
+	pub fun LookAt(self, api: ObjectBindApi, point: Vector2) -> Unit ! GodotError {
+		Ptrcall1Vec2ArgVoid(api, "Node2D", "look_at", HASH_NODE2D_LOOK_AT, self.ptr, point)
+	}
+}
+
+// =========================================================================
+// 5. Node3D
+// =========================================================================
+
+/// Typed wrapper for Godot 4 `Node3D` (inherits `Node` -> `Object`).
+pub struct Node3D {
+	pub ptr: ?*ffi.CVoid = .None
+}
+
+def Node3D {
+	pub fun FromRaw(ptr: ?*ffi.CVoid) -> Node3D {
+		Node3D{ ptr: ptr }
+	}
+
+	pub fun Null() -> Node3D {
+		Node3D{ ptr: .None }
+	}
+
+	pub fun Construct(api: ObjectBindApi) -> Node3D ! GodotError {
+		match api.ConstructObject("Node3D") {
+			.Ok(p) => .Ok(Node3D{ ptr: .Some(p) })
+			.Err(e) => .Err(e)
+		}
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.ptr != .None
+	}
+
+	pub fun Raw(self) -> ?*ffi.CVoid {
+		self.ptr
+	}
+
+	pub fun AsNode(self) -> Node {
+		Node{ ptr: self.ptr }
+	}
+
+	pub fun AsObject(self) -> Object {
+		Object{ ptr: self.ptr }
+	}
+
+	pub fun GetPosition(self, api: ObjectBindApi) -> Vector3 ! GodotError {
+		Ptrcall0Vec3(api, "Node3D", "get_position", HASH_NODE3D_GET_POSITION, self.ptr)
+	}
+
+	pub fun SetPosition(self, api: ObjectBindApi, pos: Vector3) -> Unit ! GodotError {
+		Ptrcall1Vec3ArgVoid(api, "Node3D", "set_position", HASH_NODE3D_SET_POSITION, self.ptr, pos)
+	}
+
+	pub fun GetRotation(self, api: ObjectBindApi) -> Vector3 ! GodotError {
+		Ptrcall0Vec3(api, "Node3D", "get_rotation", HASH_NODE3D_GET_ROTATION, self.ptr)
+	}
+
+	pub fun SetRotation(self, api: ObjectBindApi, rot: Vector3) -> Unit ! GodotError {
+		Ptrcall1Vec3ArgVoid(api, "Node3D", "set_rotation", HASH_NODE3D_SET_ROTATION, self.ptr, rot)
+	}
+
+	pub fun GetScale(self, api: ObjectBindApi) -> Vector3 ! GodotError {
+		Ptrcall0Vec3(api, "Node3D", "get_scale", HASH_NODE3D_GET_SCALE, self.ptr)
+	}
+
+	pub fun SetScale(self, api: ObjectBindApi, scale: Vector3) -> Unit ! GodotError {
+		Ptrcall1Vec3ArgVoid(api, "Node3D", "set_scale", HASH_NODE3D_SET_SCALE, self.ptr, scale)
+	}
+
+	pub fun IsVisibleInTree(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(api, "Node3D", "is_visible_in_tree", HASH_NODE3D_IS_VISIBLE_IN_TREE, self.ptr)
+	}
+
+	pub fun Show(self, api: ObjectBindApi) -> Unit ! GodotError {
+		Ptrcall0Void(api, "Node3D", "show", HASH_NODE3D_SHOW, self.ptr)
+	}
+
+	pub fun Hide(self, api: ObjectBindApi) -> Unit ! GodotError {
+		Ptrcall0Void(api, "Node3D", "hide", HASH_NODE3D_HIDE, self.ptr)
+	}
+}
+
+// =========================================================================
+// 6. Control
+// =========================================================================
+
+/// Typed wrapper for Godot 4 `Control` (inherits `Node` -> `Object`).
+pub struct Control {
+	pub ptr: ?*ffi.CVoid = .None
+}
+
+def Control {
+	pub fun FromRaw(ptr: ?*ffi.CVoid) -> Control {
+		Control{ ptr: ptr }
+	}
+
+	pub fun Null() -> Control {
+		Control{ ptr: .None }
+	}
+
+	pub fun Construct(api: ObjectBindApi) -> Control ! GodotError {
+		match api.ConstructObject("Control") {
+			.Ok(p) => .Ok(Control{ ptr: .Some(p) })
+			.Err(e) => .Err(e)
+		}
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.ptr != .None
+	}
+
+	pub fun Raw(self) -> ?*ffi.CVoid {
+		self.ptr
+	}
+
+	pub fun AsNode(self) -> Node {
+		Node{ ptr: self.ptr }
+	}
+
+	pub fun AsObject(self) -> Object {
+		Object{ ptr: self.ptr }
+	}
+
+	pub fun GetSize(self, api: ObjectBindApi) -> Vector2 ! GodotError {
+		Ptrcall0Vec2(api, "Control", "get_size", HASH_CONTROL_GET_SIZE, self.ptr)
+	}
+
+	pub fun SetSize(self, api: ObjectBindApi, size: Vector2) -> Unit ! GodotError {
+		Ptrcall1Vec2ArgVoid(api, "Control", "set_size", HASH_CONTROL_SET_SIZE, self.ptr, size)
+	}
+
+	pub fun GetPosition(self, api: ObjectBindApi) -> Vector2 ! GodotError {
+		Ptrcall0Vec2(api, "Control", "get_position", HASH_CONTROL_GET_POSITION, self.ptr)
+	}
+
+	pub fun SetPosition(self, api: ObjectBindApi, pos: Vector2) -> Unit ! GodotError {
+		Ptrcall1Vec2ArgVoid(api, "Control", "set_position", HASH_CONTROL_SET_POSITION, self.ptr, pos)
+	}
+
+	pub fun IsVisible(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(api, "Control", "is_visible", HASH_CONTROL_IS_VISIBLE, self.ptr)
+	}
+
+	pub fun Show(self, api: ObjectBindApi) -> Unit ! GodotError {
+		Ptrcall0Void(api, "Control", "show", HASH_CONTROL_SHOW, self.ptr)
+	}
+
+	pub fun Hide(self, api: ObjectBindApi) -> Unit ! GodotError {
+		Ptrcall0Void(api, "Control", "hide", HASH_CONTROL_HIDE, self.ptr)
+	}
+
+	pub fun GrabFocus(self, api: ObjectBindApi) -> Unit ! GodotError {
+		Ptrcall0Void(api, "Control", "grab_focus", HASH_CONTROL_GRAB_FOCUS, self.ptr)
+	}
+}
+
+// =========================================================================
+// 7. Resource
+// =========================================================================

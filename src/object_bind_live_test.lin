@@ -1,0 +1,457 @@
+@file:When(BuildTarget.IS_TEST)
+
+import core.alloc
+import core.ffi
+import std.ffi as sffi
+import std.os
+import std.testing
+
+// --- Live Apple clang Mock Host Integration Test ---
+
+unsafe var gLiveClassDb: ?GDExtensionClassDB = .None
+unsafe var gLiveRegistry: ?^ExtensionRegistry = .None
+
+fun LiveExtInitialize(_userdata: ?*ffi.CVoid, level: I32) {
+	if let .Some(lvl) = GDExtensionInitializationLevel.FromCode(level) {
+		unsafe {
+			if let .Some(reg) = gLiveRegistry {
+				if lvl == .Scene {
+					if let .Some(cdb) = gLiveClassDb {
+						_ = cdb.RegisterRegistry(*reg)
+					}
+				}
+				reg.InitializeLevel(lvl)
+			}
+		}
+	}
+}
+
+fun LiveExtDeinitialize(_userdata: ?*ffi.CVoid, level: I32) {
+	if let .Some(lvl) = GDExtensionInitializationLevel.FromCode(level) {
+		unsafe {
+			if let .Some(reg) = gLiveRegistry {
+				reg.DeinitializeLevel(lvl)
+				if lvl == .Scene {
+					if let .Some(cdb) = gLiveClassDb {
+						_ = cdb.UnregisterRegistry(*reg)
+					}
+				}
+			}
+		}
+	}
+}
+
+fun LiveExtEntry(
+	getProcAddress: ?ffi.CFunc[(*U8) -> ?*ffi.CVoid],
+	library: ?*ffi.CVoid,
+	init: *GDExtensionInitialization,
+) -> U8 {
+	let iface = GDExtensionInterface.New(getProcAddress, library)
+	let cdb = match GDExtensionClassDB.New(iface) {
+		.Ok(db) => db
+		.Err(_) => return 0u8
+	}
+	var reg = ExtensionRegistry.New("live_mock_ext")
+	_ = reg.RegisterClassWithOptions("LiveHero", "CharacterBody2D", true)
+	_ = reg.RegisterProperty("LiveHero", RegisteredProperty.New("hp", .Int, "get_hp", "set_hp"))
+	_ = reg.RegisterMethod("LiveHero", RegisteredMethod.New("hit", [.Int], .Int))
+	_ = reg.RegisterSignal("LiveHero", RegisteredSignal.New("damaged", ["amount"], [.Int]))
+	unsafe {
+		gLiveRegistry = .Some(box reg)
+		gLiveClassDb = .Some(cdb)
+	}
+	PopulateInitialization(
+		init,
+		.Scene,
+		.Some(ffi.CFunc.Of(LiveExtInitialize)),
+		.Some(ffi.CFunc.Of(LiveExtDeinitialize)),
+	)
+}
+
+@Test
+fun TestLiveMockGodotHostDylibEndToEnd(t: ^testing.Test) {
+	let libPath = os.Env("LIN_GODOT_MOCK_HOST_LIB").Trim()
+	if libPath.Len() == 0 {
+		return
+	}
+
+	var lib = match sffi.DynamicLib.Open(libPath) {
+		.Ok(l) => l
+		.Err(e) => {
+			t.Assert(false, "failed to open mock host dylib: " + e.ToString())
+			return
+		}
+	}
+	defer lib.Close()
+
+	let getProc = match lib.SymbolAs[(*U8) -> ?*ffi.CVoid]("godot_mock_get_proc_address") {
+		.Ok(f) => f
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	let fnReset = match lib.SymbolAs[() -> Unit]("godot_mock_reset") {
+		.Ok(f) => f
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	let fnLifecycle = match lib.SymbolAs[(*ffi.CVoid, *ffi.CVoid) -> I64]("godot_mock_run_lifecycle") {
+		.Ok(f) => f
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	let fnRegClasses = match lib.SymbolAs[() -> I64]("godot_mock_registered_classes") {
+		.Ok(f) => f
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	let fnUnregClasses = match lib.SymbolAs[() -> I64]("godot_mock_unregistered_classes") {
+		.Ok(f) => f
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	let fnLiveObjs = match lib.SymbolAs[() -> I64]("godot_mock_live_objects") {
+		.Ok(f) => f
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	let fnConstructs = match lib.SymbolAs[() -> I64]("godot_mock_construct_count") {
+		.Ok(f) => f
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	let fnDestroys = match lib.SymbolAs[() -> I64]("godot_mock_destroy_count") {
+		.Ok(f) => f
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	let fnPtrcalls = match lib.SymbolAs[() -> I64]("godot_mock_ptrcall_count") {
+		.Ok(f) => f
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	let fnCalls = match lib.SymbolAs[() -> I64]("godot_mock_call_count") {
+		.Ok(f) => f
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	let fnSigEmits = match lib.SymbolAs[() -> I64]("godot_mock_signal_emit_count") {
+		.Ok(f) => f
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	let fnLastSigVal = match lib.SymbolAs[() -> I64]("godot_mock_last_signal_value") {
+		.Ok(f) => f
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	let fnHitCount = match lib.SymbolAs[(?*ffi.CVoid) -> I64]("godot_mock_obj_hit_count") {
+		.Ok(f) => f
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	let fnLastSigArg = match lib.SymbolAs[(?*ffi.CVoid) -> I64]("godot_mock_obj_last_signal_arg") {
+		.Ok(f) => f
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	let fnExtInst = match lib.SymbolAs[(?*ffi.CVoid) -> ?*ffi.CVoid]("godot_mock_obj_ext_instance") {
+		.Ok(f) => f
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	let fnStrLeaks = match lib.SymbolAs[() -> I64]("godot_mock_str_leaks") {
+		.Ok(f) => f
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	let fnSnLeaks = match lib.SymbolAs[() -> I64]("godot_mock_sn_leaks") {
+		.Ok(f) => f
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	let fnVarLeaks = match lib.SymbolAs[() -> I64]("godot_mock_var_leaks") {
+		.Ok(f) => f
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	let fnInits = match lib.SymbolAs[() -> I64]("godot_mock_init_count") {
+		.Ok(f) => f
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	let fnDeinits = match lib.SymbolAs[() -> I64]("godot_mock_deinit_count") {
+		.Ok(f) => f
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+
+	unsafe fnReset.Call()
+
+	// 1. Live GDExtension registration + reverse teardown lifecycle
+	let fakeLib = unsafe alloc.Alloc[U8](16) as *ffi.CVoid
+	defer unsafe alloc.Free(fakeLib as *U8)
+	let entryAddr = ffi.CFunc.Of(LiveExtEntry).Addr() as *ffi.CVoid
+	t.Equal(unsafe fnLifecycle.Call(entryAddr, fakeLib), 0)
+	t.Equal(unsafe fnInits.Call(), 4)
+	t.Equal(unsafe fnDeinits.Call(), 4)
+	t.Equal(unsafe fnRegClasses.Call(), 1)
+	t.Equal(unsafe fnUnregClasses.Call(), 1)
+
+	// 2. Load full ObjectBindApi from real C get_proc_address
+	let iface = GDExtensionInterface.New(.Some(getProc), .Some(fakeLib))
+	let api = match ObjectBindApi.New(iface) {
+		.Ok(a) => a
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	t.Assert(api.HasConstructObject2())
+	t.Assert(api.HasInstanceId())
+	t.Assert(api.HasSetInstance())
+	t.Assert(api.HasGetClassName())
+	t.Assert(api.HasStringToUtf8())
+	t.Assert(api.HasVariantHelpers())
+
+	// 3. Singletons (Engine & Input)
+	let engine = match Engine.Singleton(api) {
+		.Ok(e) => e
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	t.Equal(engine.GetMaxFps(api).Ok() ?? -1, 60)
+	t.Assert(engine.SetMaxFps(api, 144).Ok() != .None)
+	t.Equal(engine.GetMaxFps(api).Ok() ?? -1, 144)
+	t.Assert(engine.SetTimeScale(api, 0.5).Ok() != .None)
+	t.Assert(Near(engine.GetTimeScale(api).Ok() ?? 0.0, 0.5, 1e-6))
+	t.Equal(engine.GetFramesDrawn(api).Ok() ?? -1, 1234)
+	t.Assert(!(engine.IsEditorHint(api).Ok() ?? true))
+
+	let input = match Input.Singleton(api) {
+		.Ok(i) => i
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	t.Assert(input.IsActionPressed(api, "jump").Ok() ?? false)
+	t.Assert(!(input.IsActionPressed(api, "crouch").Ok() ?? true))
+	t.Assert(Near(input.GetAxis(api, "move_left", "move_right").Ok() ?? 0.0, 0.75, 1e-6))
+	let mouse = input.GetMousePosition(api).Ok() ?? Vector2.Zero()
+	t.Assert(Near(mouse.x as F64, 640.0, 1e-3))
+	t.Assert(Near(mouse.y as F64, 360.0, 1e-3))
+
+	// 4. Construct objects (v1 & v2), instance ID, set_instance, get_class_name, cast_to
+	let body2d = match CharacterBody2D.Construct(api) {
+		.Ok(b) => b
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	let id = api.GetInstanceId(body2d.Raw()).Ok() ?? 0u64
+	t.Assert(id >= 100u64)
+	t.Equal(api.GetClassName(body2d.Raw()).Ok() ?? "", "CharacterBody2D")
+	t.Equal(body2d.AsObject().GetClass(api).Ok() ?? "", "CharacterBody2D")
+	t.Assert(body2d.AsObject().IsClass(api, "CharacterBody2D").Ok() ?? false)
+	t.Assert(body2d.AsObject().IsClass(api, "Object").Ok() ?? false)
+
+	let extData = unsafe alloc.Alloc[U8](8) as *ffi.CVoid
+	defer unsafe alloc.Free(extData as *U8)
+	t.Assert(api.SetInstance(body2d.Raw(), "LiveHero", .Some(extData)).Ok() != .None)
+	t.Assert(unsafe fnExtInst.Call(body2d.Raw()) == .Some(extData))
+	t.Assert(api.CastTo(body2d.Raw(), "Node2D").Ok() ?? .None == body2d.Raw())
+
+	// Node2D & CharacterBody2D ptrcall roundtrips
+	t.Assert(body2d.AsNode().SetName(api, "PlayerOne").Ok() != .None)
+	t.Equal(body2d.AsNode().GetName(api).Ok() ?? "", "PlayerOne")
+	t.Assert(body2d.AsNode2D().SetPosition(api, Vector2.New(10.0 as F32, 20.0 as F32)).Ok() != .None)
+	t.Assert(body2d.SetVelocity(api, Vector2.New(5.0 as F32, -3.0 as F32)).Ok() != .None)
+	t.Assert(body2d.MoveAndSlide(api).Ok() ?? false)
+	t.Assert(body2d.IsOnFloor(api).Ok() ?? false)
+	let movedPos = body2d.AsNode2D().GetPosition(api).Ok() ?? Vector2.Zero()
+	t.Assert(Near(movedPos.x as F64, 15.0, 1e-4))
+	t.Assert(Near(movedPos.y as F64, 17.0, 1e-4))
+	let fn2 = body2d.GetFloorNormal(api).Ok() ?? Vector2.Zero()
+	t.Assert(Near(fn2.y as F64, -1.0, 1e-4))
+
+	// Construct2 + Node3D / Camera3D / CharacterBody3D / Timer / AudioStreamPlayer / Control / Resource / PackedScene / RefCounted / SceneTree
+	let rawNode3d = match api.ConstructObject2("Node3D") {
+		.Ok(p) => p
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	let n3 = Node3D.FromRaw(.Some(rawNode3d))
+	t.Assert(n3.SetPosition(api, Vector3.New(1.0 as F32, 2.0 as F32, 3.0 as F32)).Ok() != .None)
+	let p3 = n3.GetPosition(api).Ok() ?? Vector3.Zero()
+	t.Assert(Near(p3.z as F64, 3.0, 1e-4))
+	t.Assert(n3.Hide(api).Ok() != .None)
+	t.Assert(!(n3.IsVisibleInTree(api).Ok() ?? true))
+	t.Assert(n3.Show(api).Ok() != .None)
+	t.Assert(n3.IsVisibleInTree(api).Ok() ?? false)
+
+	let cam2 = Camera2D.Construct(api).Ok() ?? Camera2D.Null()
+	t.Assert(cam2.SetZoom(api, Vector2.New(2.0 as F32, 2.5 as F32)).Ok() != .None)
+	t.Assert(cam2.MakeCurrent(api).Ok() != .None)
+	t.Assert(cam2.IsCurrent(api).Ok() ?? false)
+	t.Assert(Near((cam2.GetZoom(api).Ok() ?? Vector2.Zero()).y as F64, 2.5, 1e-4))
+
+	let cam3 = Camera3D.Construct(api).Ok() ?? Camera3D.Null()
+	t.Assert(cam3.SetFov(api, 90.0).Ok() != .None)
+	t.Assert(Near(cam3.GetFov(api).Ok() ?? 0.0, 90.0, 1e-6))
+
+	let timer = Timer.Construct(api).Ok() ?? Timer.Null()
+	t.Assert(timer.SetWaitTime(api, 2.5).Ok() != .None)
+	t.Assert(timer.Start(api, -1.0).Ok() != .None)
+	t.Assert(!(timer.IsStopped(api).Ok() ?? true))
+	t.Assert(Near(timer.GetTimeLeft(api).Ok() ?? 0.0, 2.5, 1e-6))
+	t.Assert(timer.Stop(api).Ok() != .None)
+	t.Assert(timer.IsStopped(api).Ok() ?? false)
+
+	let audio = AudioStreamPlayer.Construct(api).Ok() ?? AudioStreamPlayer.Null()
+	t.Assert(audio.SetVolumeDb(api, -6.0).Ok() != .None)
+	t.Assert(audio.Play(api, 0.0).Ok() != .None)
+	t.Assert(audio.IsPlaying(api).Ok() ?? false)
+	t.Assert(Near(audio.GetVolumeDb(api).Ok() ?? 0.0, -6.0, 1e-6))
+	t.Assert(audio.Stop(api).Ok() != .None)
+	t.Assert(!(audio.IsPlaying(api).Ok() ?? true))
+
+	let ctrl = Control.Construct(api).Ok() ?? Control.Null()
+	t.Assert(ctrl.SetSize(api, Vector2.New(320.0 as F32, 240.0 as F32)).Ok() != .None)
+	t.Assert(Near((ctrl.GetSize(api).Ok() ?? Vector2.Zero()).x as F64, 320.0, 1e-3))
+
+	let rc = RefCounted.Construct(api).Ok() ?? RefCounted.Null()
+	t.Assert(rc.Reference(api).Ok() ?? false)
+	t.Equal(rc.GetReferenceCount(api).Ok() ?? -1, 2)
+	t.Assert(!(rc.Unreference(api).Ok() ?? true))
+
+	let res = Resource.Construct(api).Ok() ?? Resource.Null()
+	t.Assert(res.SetPath(api, "res://items/sword.tres").Ok() != .None)
+	t.Equal(res.GetPath(api).Ok() ?? "", "res://items/sword.tres")
+
+	let ps = PackedScene.Construct(api).Ok() ?? PackedScene.Null()
+	t.Assert(ps.CanInstantiate(api).Ok() ?? false)
+
+	let tree = SceneTree.Construct(api).Ok() ?? SceneTree.Null()
+	t.Assert(tree.SetPaused(api, true).Ok() != .None)
+	t.Assert(tree.IsPaused(api).Ok() ?? false)
+	t.Equal(tree.ChangeSceneToFile(api, "res://main.tscn").Ok() ?? -1, 0)
+
+	let body3d = CharacterBody3D.Construct(api).Ok() ?? CharacterBody3D.Null()
+	t.Assert(body3d.SetVelocity(api, Vector3.New(2.0 as F32, 4.0 as F32, 6.0 as F32)).Ok() != .None)
+	t.Assert(body3d.MoveAndSlide(api).Ok() ?? false)
+	t.Assert(Near((body3d.AsNode3D().GetPosition(api).Ok() ?? Vector3.Zero()).z as F64, 6.0, 1e-4))
+
+	// 5. Signal connect / is_connected / emit / disconnect + Callable.Call
+	let target = Node.Construct(api).Ok() ?? Node.Null()
+	let sig = Signal.New(body2d.Raw(), "damaged")
+	let cb = Callable.New(target.Raw(), "on_damage")
+	t.Equal(sig.Connect(api, cb, CONNECT_ONE_SHOT).Ok() ?? -1, 0)
+	t.Assert(sig.IsConnected(api, cb).Ok() ?? false)
+
+	let dmgArg = match api.NewRawVariantFromI64(42) {
+		.Ok(p) => p
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	t.Equal(sig.Emit(api, [dmgArg]).Ok() ?? -1, 0)
+	api.FreeRawVariant(dmgArg)
+
+	t.Equal(unsafe fnSigEmits.Call(), 1)
+	t.Equal(unsafe fnLastSigVal.Call(), 42)
+	t.Equal(unsafe fnHitCount.Call(target.Raw()), 1)
+	t.Equal(unsafe fnLastSigArg.Call(target.Raw()), 42)
+
+	// Direct Callable.Call with Variant arg and Variant return value
+	let arg2 = match api.NewRawVariantFromI64(15) {
+		.Ok(p) => p
+		.Err(e) => {
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	let retVar = match cb.Call(api, [arg2]) {
+		.Ok(p) => p
+		.Err(e) => {
+			api.FreeRawVariant(arg2)
+			t.Assert(false, e.ToString())
+			return
+		}
+	}
+	api.FreeRawVariant(arg2)
+	t.Equal(api.ReadVariantI64(retVar).Ok() ?? -1, 30)
+	api.FreeRawVariant(retVar)
+
+	t.Assert(sig.Disconnect(api, cb).Ok() != .None)
+	t.Assert(!(sig.IsConnected(api, cb).Ok() ?? true))
+
+	// Destroy every constructed object and verify zero object/string/StringName/Variant leaks!
+	t.Assert(api.DestroyObject(target.Raw()).Ok() != .None)
+	t.Assert(api.DestroyObject(body3d.Raw()).Ok() != .None)
+	t.Assert(api.DestroyObject(tree.Raw()).Ok() != .None)
+	t.Assert(api.DestroyObject(ps.Raw()).Ok() != .None)
+	t.Assert(api.DestroyObject(res.Raw()).Ok() != .None)
+	t.Assert(api.DestroyObject(rc.Raw()).Ok() != .None)
+	t.Assert(api.DestroyObject(ctrl.Raw()).Ok() != .None)
+	t.Assert(api.DestroyObject(audio.Raw()).Ok() != .None)
+	t.Assert(api.DestroyObject(timer.Raw()).Ok() != .None)
+	t.Assert(api.DestroyObject(cam3.Raw()).Ok() != .None)
+	t.Assert(api.DestroyObject(cam2.Raw()).Ok() != .None)
+	t.Assert(api.DestroyObject(n3.Raw()).Ok() != .None)
+	t.Assert(api.DestroyObject(body2d.Raw()).Ok() != .None)
+
+	t.Assert(unsafe fnConstructs.Call() == 13)
+	t.Assert(unsafe fnDestroys.Call() == 13)
+	t.Equal(unsafe fnLiveObjs.Call(), 0)
+	t.Assert(unsafe fnPtrcalls.Call() > 30)
+	t.Assert(unsafe fnCalls.Call() >= 5)
+	t.Equal(unsafe fnStrLeaks.Call(), 0)
+	t.Equal(unsafe fnSnLeaks.Call(), 0)
+	t.Equal(unsafe fnVarLeaks.Call(), 0)
+}

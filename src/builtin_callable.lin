@@ -1,0 +1,296 @@
+//! Godot `Callable` and `Signal` typed wrappers.
+
+import core.ffi
+
+// --- Callable & Signal Wrappers ---
+
+/// Typed wrapper representing a Godot `Callable` targeting `(object, methodName)`.
+pub struct Callable {
+	pub object: ?*ffi.CVoid = .None
+	pub methodName: String = ""
+}
+
+def Callable {
+	/// Creates a `Callable` pointing to `methodName` on `object`.
+	pub fun New(object: ?*ffi.CVoid, methodName: String) -> Callable {
+		Callable{ object: object; methodName: methodName }
+	}
+
+	/// Creates an empty invalid `Callable`.
+	pub fun Null() -> Callable {
+		Callable{ object: .None; methodName: "" }
+	}
+
+	/// Returns `true` when both target object handle and method name are non-empty.
+	pub fun IsValid(self) -> Bool {
+		self.object != .None && self.methodName.Trim().Len() > 0
+	}
+
+	pub fun GetObject(self) -> ?*ffi.CVoid {
+		self.object
+	}
+
+	pub fun GetMethod(self) -> String {
+		self.methodName
+	}
+
+	/// Invokes the target method via `object_method_bind_call` on `Object.call`.
+	/// The caller owns the returned native Variant buffer and must release it with `api.FreeRawVariant`.
+	pub fun Call(self, api: ObjectBindApi, extraArgs: List[*ffi.CVoid]) -> *ffi.CVoid ! GodotError {
+		if !self.IsValid() {
+			return .Err(GodotError.New(.InvalidInput, "cannot call invalid Godot Callable"))
+		}
+		let mb = match api.GetMethodBind("Object", "call", HASH_OBJECT_CALL) {
+			.Ok(m) => m
+			.Err(e) => return .Err(e)
+		}
+		let methodVar = match api.NewRawVariantFromStringName(self.methodName) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer api.FreeRawVariant(methodVar)
+		let retVar = match api.NewRawVariantNil() {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		let allArgs: List[?*ffi.CVoid] = [.Some(methodVar)]
+		for a in extraArgs {
+			allArgs.Push(.Some(a))
+		}
+		let count = allArgs.Len()
+		var callRes: Result[Unit, GodotError] = .Ok(.())
+		fixed (allArgs) {
+			// SAFETY: allArgs is pinned inside fixed and contains count valid Variant pointers.
+			callRes = api.Call(mb, self.object, .Some(unsafe allArgs.AsPtr()), count, retVar)
+		}
+		match callRes {
+			.Ok(_) => .Ok(retVar)
+			.Err(e) => {
+				api.FreeRawVariant(retVar)
+				.Err(e)
+			}
+		}
+	}
+
+	/// Invokes the target method with zero extra arguments and discards the Variant return value.
+	pub fun CallVoid(self, api: ObjectBindApi) -> Unit ! GodotError {
+		let retVar = match self.Call(api, []) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		api.FreeRawVariant(retVar)
+		.Ok(.())
+	}
+}
+
+/// Typed wrapper representing a Godot `Signal` bound to `(object, name)`.
+pub struct Signal {
+	pub object: ?*ffi.CVoid = .None
+	pub name: String = ""
+}
+
+def Signal {
+	/// Creates a `Signal` bound to `name` on `object`.
+	pub fun New(object: ?*ffi.CVoid, name: String) -> Signal {
+		Signal{ object: object; name: name }
+	}
+
+	/// Creates an empty invalid `Signal`.
+	pub fun Null() -> Signal {
+		Signal{ object: .None; name: "" }
+	}
+
+	/// Returns `true` when both emitter object handle and signal name are non-empty.
+	pub fun IsValid(self) -> Bool {
+		self.object != .None && self.name.Trim().Len() > 0
+	}
+
+	pub fun GetObject(self) -> ?*ffi.CVoid {
+		self.object
+	}
+
+	pub fun GetName(self) -> String {
+		self.name
+	}
+
+	/// Connects `callable` to this signal via `Object.connect` (`object_method_bind_call`).
+	/// Returns the Godot `Error` integer code (`0` = `OK`).
+	pub fun Connect(self, api: ObjectBindApi, callable: Callable, flags: I64) -> I64 ! GodotError {
+		if !self.IsValid() {
+			return .Err(GodotError.New(.InvalidInput, "cannot connect invalid Godot Signal"))
+		}
+		if !callable.IsValid() {
+			return .Err(GodotError.New(.InvalidInput, "cannot connect invalid Godot Callable"))
+		}
+		let targetObj = match callable.object {
+			.Some(p) => p
+			.None => return .Err(GodotError.New(.InvalidInput, "callable target object is null"))
+		}
+		let mb = match api.GetMethodBind("Object", "connect", HASH_OBJECT_CONNECT) {
+			.Ok(m) => m
+			.Err(e) => return .Err(e)
+		}
+		let sigVar = match api.NewRawVariantFromStringName(self.name) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer api.FreeRawVariant(sigVar)
+		let tgtVar = match api.NewRawVariantFromObject(targetObj) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer api.FreeRawVariant(tgtVar)
+		let mthVar = match api.NewRawVariantFromStringName(callable.methodName) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer api.FreeRawVariant(mthVar)
+		let flgVar = match api.NewRawVariantFromI64(flags) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer api.FreeRawVariant(flgVar)
+		let retVar = match api.NewRawVariantNil() {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer api.FreeRawVariant(retVar)
+		var args: Array[?*ffi.CVoid, 4] = [
+			.Some(sigVar), .Some(tgtVar), .Some(mthVar), .Some(flgVar),
+		]
+		// SAFETY: args stays alive on the stack for the duration of Call.
+		match api.Call(mb, self.object, .Some(unsafe &args[0] as *?*ffi.CVoid), 4, retVar) {
+			.Ok(_) => api.ReadVariantI64(retVar)
+			.Err(e) => .Err(e)
+		}
+	}
+
+	/// Disconnects `callable` from this signal via `Object.disconnect`.
+	pub fun Disconnect(self, api: ObjectBindApi, callable: Callable) -> Unit ! GodotError {
+		if !self.IsValid() {
+			return .Err(GodotError.New(.InvalidInput, "cannot disconnect invalid Godot Signal"))
+		}
+		if !callable.IsValid() {
+			return .Err(GodotError.New(.InvalidInput, "cannot disconnect invalid Godot Callable"))
+		}
+		let targetObj = match callable.object {
+			.Some(p) => p
+			.None => return .Err(GodotError.New(.InvalidInput, "callable target object is null"))
+		}
+		let mb = match api.GetMethodBind("Object", "disconnect", HASH_OBJECT_DISCONNECT) {
+			.Ok(m) => m
+			.Err(e) => return .Err(e)
+		}
+		let sigVar = match api.NewRawVariantFromStringName(self.name) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer api.FreeRawVariant(sigVar)
+		let tgtVar = match api.NewRawVariantFromObject(targetObj) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer api.FreeRawVariant(tgtVar)
+		let mthVar = match api.NewRawVariantFromStringName(callable.methodName) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer api.FreeRawVariant(mthVar)
+		let retVar = match api.NewRawVariantNil() {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer api.FreeRawVariant(retVar)
+		var args: Array[?*ffi.CVoid, 3] = [.Some(sigVar), .Some(tgtVar), .Some(mthVar)]
+		// SAFETY: args stays alive on the stack for the duration of Call.
+		api.Call(mb, self.object, .Some(unsafe &args[0] as *?*ffi.CVoid), 3, retVar)
+	}
+
+	/// Returns `true` if `callable` is currently connected to this signal.
+	pub fun IsConnected(self, api: ObjectBindApi, callable: Callable) -> Bool ! GodotError {
+		if !self.IsValid() {
+			return .Err(GodotError.New(.InvalidInput, "cannot query invalid Godot Signal"))
+		}
+		if !callable.IsValid() {
+			return .Err(GodotError.New(.InvalidInput, "cannot query invalid Godot Callable"))
+		}
+		let targetObj = match callable.object {
+			.Some(p) => p
+			.None => return .Err(GodotError.New(.InvalidInput, "callable target object is null"))
+		}
+		let mb = match api.GetMethodBind("Object", "is_connected", HASH_OBJECT_IS_CONNECTED) {
+			.Ok(m) => m
+			.Err(e) => return .Err(e)
+		}
+		let sigVar = match api.NewRawVariantFromStringName(self.name) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer api.FreeRawVariant(sigVar)
+		let tgtVar = match api.NewRawVariantFromObject(targetObj) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer api.FreeRawVariant(tgtVar)
+		let mthVar = match api.NewRawVariantFromStringName(callable.methodName) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer api.FreeRawVariant(mthVar)
+		let retVar = match api.NewRawVariantNil() {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer api.FreeRawVariant(retVar)
+		var args: Array[?*ffi.CVoid, 3] = [.Some(sigVar), .Some(tgtVar), .Some(mthVar)]
+		// SAFETY: args stays alive on the stack for the duration of Call.
+		match api.Call(mb, self.object, .Some(unsafe &args[0] as *?*ffi.CVoid), 3, retVar) {
+			.Ok(_) => api.ReadVariantBool(retVar)
+			.Err(e) => .Err(e)
+		}
+	}
+
+	/// Emits this signal with optional native Variant payload arguments via `Object.emit_signal`.
+	pub fun Emit(self, api: ObjectBindApi, extraArgs: List[*ffi.CVoid]) -> I64 ! GodotError {
+		if !self.IsValid() {
+			return .Err(GodotError.New(.InvalidInput, "cannot emit invalid Godot Signal"))
+		}
+		let mb = match api.GetMethodBind("Object", "emit_signal", HASH_OBJECT_EMIT_SIGNAL) {
+			.Ok(m) => m
+			.Err(e) => return .Err(e)
+		}
+		let sigVar = match api.NewRawVariantFromStringName(self.name) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer api.FreeRawVariant(sigVar)
+		let retVar = match api.NewRawVariantNil() {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer api.FreeRawVariant(retVar)
+		let allArgs: List[?*ffi.CVoid] = [.Some(sigVar)]
+		for a in extraArgs {
+			allArgs.Push(.Some(a))
+		}
+		let count = allArgs.Len()
+		var callRes: Result[Unit, GodotError] = .Ok(.())
+		fixed (allArgs) {
+			// SAFETY: allArgs is pinned inside fixed and contains count valid Variant pointers.
+			callRes = api.Call(mb, self.object, .Some(unsafe allArgs.AsPtr()), count, retVar)
+		}
+		match callRes {
+			.Ok(_) => api.ReadVariantI64(retVar)
+			.Err(e) => .Err(e)
+		}
+	}
+
+	/// Emits this signal with zero payload arguments.
+	pub fun EmitVoid(self, api: ObjectBindApi) -> I64 ! GodotError {
+		self.Emit(api, [])
+	}
+}
+
+// =========================================================================
+// 1. Object
+// =========================================================================

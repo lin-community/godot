@@ -1,0 +1,500 @@
+@file:When(BuildTarget.IS_TEST)
+
+import core.ffi
+import core.math
+import std.ffi as sffi
+import std.gen
+import std.process
+import std.strings
+import std.testing
+
+@Test
+fun TestClassDBRegistrationWithStubProcTable(t: ^testing.Test) {
+	StubReset()
+	let lib = AllocStubLib()
+	unsafe {
+		gStubExpectedLib = lib as U64
+	}
+	let iface = GDExtensionInterface.New(.Some(ffi.CFunc.Of(StubClassDbProcLookup)), .Some(lib))
+	t.Assert(iface.HasProc(GDEXTENSION_PROC_CLASSDB_REGISTER_CLASS2))
+	t.Assert(!iface.HasProc("godot_unknown_proc"))
+
+	let cdb = match GDExtensionClassDB.New(iface) {
+		.Ok(db) => db
+		.Err(e) => {
+			t.Assert(false, e)
+			unsafe {
+				FreeStubLib(lib)
+			}
+			return
+		}
+	}
+	t.Assert(cdb.stringDestructor == .None)
+	t.Assert(cdb.stringNameDestructor == .None)
+
+	var reg = ExtensionRegistry.New("stub_ext")
+	t.Assert(reg.RegisterClassWithOptions("AlphaChild", "ZetaBase", false).Ok() != .None)
+	t.Assert(reg.RegisterClassWithOptions("ZetaBase", "Node2D", true).Ok() != .None)
+	t.Assert(reg.RegisterProperty(
+		"ZetaBase",
+		RegisteredProperty.New("speed", .Float, "get_speed", "set_speed").WithHint(1u32, "0,1000,1"),
+	).Ok() != .None)
+	t.Assert(reg.RegisterMethod("ZetaBase", RegisteredMethod.New("take_damage", [.Int], .Int)).Ok() != .None)
+	t.Assert(reg.RegisterSignal("ZetaBase", RegisteredSignal.New("health_changed", ["hp"], [.Int])).Ok() != .None)
+
+	match cdb.RegisterRegistry(reg) {
+		.Ok(_) => {}
+		.Err(e) => t.Assert(false, e.ToString())
+	}
+
+	t.Equal(StubLogCount(), 5)
+	t.Equal(StubLogAt(0), "class|ZetaBase|Node2D|exposed=1|virtual=0|abstract=0|lib=ok")
+	t.Equal(
+		StubLogAt(1),
+		"method|ZetaBase|take_damage|flags=1|hasRet=1|ret=return:2::h0::u6|argc=1|arg0=arg0:2::h0::u6|lib=ok",
+	)
+	t.Equal(
+		StubLogAt(2),
+		"property|ZetaBase|speed|type=3|hint=1|hintString=0,1000,1|usage=6|setter=set_speed|getter=get_speed|lib=ok",
+	)
+	t.Equal(StubLogAt(3), "signal|ZetaBase|health_changed|argc=1|arg0=hp:2::h0::u6|lib=ok")
+	t.Equal(StubLogAt(4), "class|AlphaChild|ZetaBase|exposed=1|virtual=0|abstract=0|lib=ok")
+
+	match cdb.UnregisterRegistry(reg) {
+		.Ok(_) => {}
+		.Err(e) => t.Assert(false, e.ToString())
+	}
+	t.Equal(StubLogCount(), 7)
+	t.Equal(StubLogAt(5), "unregister|AlphaChild|lib=ok")
+	t.Equal(StubLogAt(6), "unregister|ZetaBase|lib=ok")
+
+	unsafe {
+		FreeStubLib(lib)
+	}
+}
+
+@Test
+fun TestClassDBDestructorsAndArgumentsMetadata(t: ^testing.Test) {
+	StubReset()
+	let lib = AllocStubLib()
+	unsafe {
+		gStubExpectedLib = lib as U64
+		gStubEnableDestructorProc = true
+	}
+	let iface = GDExtensionInterface.New(.Some(ffi.CFunc.Of(StubClassDbProcLookup)), .Some(lib))
+	t.Assert(iface.HasProc(GDEXTENSION_PROC_VARIANT_GET_PTR_DESTRUCTOR))
+
+	let cdb = match GDExtensionClassDB.New(iface) {
+		.Ok(db) => db
+		.Err(e) => {
+			t.Assert(false, e)
+			unsafe {
+				FreeStubLib(lib)
+			}
+			return
+		}
+	}
+	t.Assert(cdb.stringDestructor != .None)
+	t.Assert(cdb.stringNameDestructor != .None)
+
+	// Register class, multi-arg method, zero-arg method, property with hintString, signals, and unregister.
+	match cdb.RegisterClass("Player", "Node2D", false) {
+		.Ok(_) => {}
+		.Err(e) => t.Assert(false, e.ToString())
+	}
+
+	// Method with parameters must pass non-null argumentsMetadata filled with NONE (0)
+	match cdb.RegisterMethod("Player", RegisteredMethod.New("move_to", [.Vector2, .Float, .Bool], .Int)) {
+		.Ok(_) => {}
+		.Err(e) => t.Assert(false, e.ToString())
+	}
+	t.Assert(unsafe gStubLastMethodMetaNonNull, "argumentsMetadata must be non-null when paramTypes.Len() > 0")
+	t.Assert(
+		unsafe gStubLastMethodMetaAllNone,
+		"every argumentsMetadata element must be GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE",
+	)
+	t.Equal(unsafe gStubLastMethodMetaChecked, 3)
+
+	// Zero-arg method keeps argumentsMetadata null
+	match cdb.RegisterMethod("Player", RegisteredMethod.New("reset", [], .Nil)) {
+		.Ok(_) => {}
+		.Err(e) => t.Assert(false, e.ToString())
+	}
+	t.Assert(!(unsafe gStubLastMethodMetaNonNull), "argumentsMetadata should be null when paramTypes.Len() == 0")
+
+	match cdb.RegisterProperty(
+		"Player",
+		RegisteredProperty.New("speed", .Float, "get_speed", "set_speed").WithHint(1u32, "0,1000,1"),
+	) {
+		.Ok(_) => {}
+		.Err(e) => t.Assert(false, e.ToString())
+	}
+	match cdb.RegisterSignal("Player", RegisteredSignal.New("moved", ["pos", "speed"], [.Vector2, .Float])) {
+		.Ok(_) => {}
+		.Err(e) => t.Assert(false, e.ToString())
+	}
+	match cdb.RegisterSignal("Player", RegisteredSignal.New("stopped", [], [])) {
+		.Ok(_) => {}
+		.Err(e) => t.Assert(false, e.ToString())
+	}
+	match cdb.UnregisterClass("Player") {
+		.Ok(_) => {}
+		.Err(e) => t.Assert(false, e.ToString())
+	}
+
+	// Every native String and StringName allocation must invoke its exact matching destructor before free.
+	let strAllocs = unsafe gStubStringAllocs
+	let strDestroys = unsafe gStubStringDestroys
+	let snAllocs = unsafe gStubStringNameAllocs
+	let snDestroys = unsafe gStubStringNameDestroys
+	let mismatches = unsafe gStubDestructorTypeMismatch
+	t.Assert(strAllocs > 0)
+	t.Assert(snAllocs > 0)
+	t.Equal(strDestroys, strAllocs)
+	t.Equal(snDestroys, snAllocs)
+	t.Equal(mismatches, 0)
+
+	unsafe {
+		FreeStubLib(lib)
+	}
+}
+
+@Test
+fun TestClassDBFailureHandlingAndValidation(t: ^testing.Test) {
+	StubReset()
+	let lib = AllocStubLib()
+	unsafe {
+		gStubExpectedLib = lib as U64
+	}
+
+	// Null getProcAddress callback
+	match GDExtensionClassDB.New(GDExtensionInterface.New(.None, .Some(lib))) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.Contains("getProcAddress"))
+	}
+	// Null library pointer
+	match GDExtensionClassDB.New(GDExtensionInterface.New(.Some(ffi.CFunc.Of(StubClassDbProcLookup)), .None)) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.Contains("library"))
+	}
+
+	let iface = GDExtensionInterface.New(.Some(ffi.CFunc.Of(StubClassDbProcLookup)), .Some(lib))
+	// Missing required proc must report its name
+	unsafe {
+		gStubSkipProc = GDEXTENSION_PROC_CLASSDB_REGISTER_SIGNAL
+	}
+	match GDExtensionClassDB.New(iface) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => t.Assert(e.Contains(GDEXTENSION_PROC_CLASSDB_REGISTER_SIGNAL))
+	}
+	unsafe {
+		gStubSkipProc = ""
+	}
+
+	let cdb = match GDExtensionClassDB.New(iface) {
+		.Ok(db) => db
+		.Err(e) => {
+			t.Assert(false, e)
+			return
+		}
+	}
+
+	match cdb.RegisterClass("", "Node", false) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => {
+			t.Assert(e.kind == .InvalidInput)
+			t.Assert(e.message.Contains("class name"))
+		}
+	}
+	match cdb.RegisterClass("ValidClass", "", false) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => {
+			t.Assert(e.kind == .InvalidInput)
+			t.Assert(e.message.Contains("base class"))
+		}
+	}
+	match cdb.RegisterMethod("ValidClass", RegisteredMethod.New("", [], .Nil)) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => {
+			t.Assert(e.kind == .InvalidInput)
+			t.Assert(e.message.Contains("method name"))
+		}
+	}
+	match cdb.RegisterSignal("ValidClass", RegisteredSignal.New("mismatch", ["a"], [])) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => {
+			t.Assert(e.kind == .InvalidInput)
+			t.Assert(e.message.Contains("length mismatch"))
+		}
+	}
+	match cdb.UnregisterClass("") {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => {
+			t.Assert(e.kind == .InvalidInput)
+			t.Assert(e.message.Contains("class name"))
+		}
+	}
+	// All invalid calls rejected before allocating/recording anything
+	t.Equal(StubLogCount(), 0)
+
+	// Valid zero-argument signal passes a null argument array with count 0
+	match cdb.RegisterSignal("ValidClass", RegisteredSignal.New("ping", [], [])) {
+		.Ok(_) => {}
+		.Err(e) => t.Assert(false, e.ToString())
+	}
+	t.Equal(StubLogCount(), 1)
+	t.Equal(StubLogAt(0), "signal|ValidClass|ping|argc=0|lib=ok")
+
+	// Valid Unit-return zero-arg method
+	match cdb.RegisterMethod("ValidClass", RegisteredMethod.New("noop", [], .Nil)) {
+		.Ok(_) => {}
+		.Err(e) => t.Assert(false, e.ToString())
+	}
+	t.Equal(StubLogCount(), 2)
+	t.Equal(StubLogAt(1), "method|ValidClass|noop|flags=1|hasRet=0|argc=0|lib=ok")
+
+	unsafe {
+		FreeStubLib(lib)
+	}
+}
+
+@Test
+fun TestGeneratedBindingsClassDBAndHeadlessBackend(t: ^testing.Test) {
+	let src = """
+		@GodotClass(base = "Node2D")
+		pub struct Player {
+			@GodotExport
+			pub speed: F64 = 120.0
+		}
+		"""
+	let classDbBundle = GenerateFromSource("src/player.lin", src, GeneratorOptions.Default())
+	t.Assert(!classDbBundle.schema.HasErrors())
+	let codeDb = classDbBundle.bindingsLin
+	t.Assert(codeDb.Contains("gGodotClassDb: ?godot.GDExtensionClassDB"))
+	t.Assert(codeDb.Contains("godot.GDExtensionClassDB.New(iface)"))
+	t.Assert(codeDb.Contains("return 0u8"))
+	t.Assert(codeDb.Contains("if lvl == .Scene"))
+	t.Assert(codeDb.Contains("RegisterRegistry(*reg)"))
+	t.Assert(codeDb.Contains("UnregisterRegistry(*reg)"))
+	t.Assert(codeDb.Contains(#"reg.RegisterClassWithOptions("Player", "Node2D", false)"#))
+
+	let headlessBundle = GenerateFromSource("src/player.lin", src, GeneratorOptions{ registrationBackend: .Headless })
+	t.Assert(!headlessBundle.schema.HasErrors())
+	let codeHeadless = headlessBundle.bindingsLin
+	t.Assert(!codeHeadless.Contains("GDExtensionClassDB"))
+	t.Assert(!codeHeadless.Contains("gGodotClassDb"))
+	t.Assert(codeHeadless.Contains("reg.InitializeLevel(lvl)"))
+	t.Assert(codeHeadless.Contains("reg.DeinitializeLevel(lvl)"))
+	t.Assert(codeHeadless.Contains("_ = getProcAddress"))
+	t.Assert(codeHeadless.Contains(#"reg.RegisterClassWithOptions("Player", "Node2D", false)"#))
+}
+
+@Test
+fun TestMathValueTypesAndVariantUnion(t: ^testing.Test) {
+	// SamplePlayer annotation compile check
+	var player = SamplePlayer{}
+	t.Equal(player.TakeDamage(25), 25)
+	t.Assert(NearEq(player.speed, 225.0, 1e-6))
+
+	// Vector2
+	let v2a = Vector2.New(3.0 as F32, 4.0 as F32)
+	let v2b = Vector2.New(1.0 as F32, 2.0 as F32)
+	t.Assert(NearEq(v2a.Length() as F64, 5.0, 1e-5))
+	t.Assert(NearEq(v2a.Dot(v2b) as F64, 11.0, 1e-5))
+	t.Assert(NearEq(v2a.Cross(v2b) as F64, 2.0, 1e-5))
+	let v2n = v2a.Normalized()
+	t.Assert(NearEq(v2n.Length() as F64, 1.0, 1e-5))
+	let v2m = Vector2.Zero().Lerp(Vector2.New(10.0 as F32, 20.0 as F32), 0.25 as F32)
+	t.Assert(NearEq(v2m.x as F64, 2.5, 1e-5))
+	t.Assert(NearEq(v2m.y as F64, 5.0, 1e-5))
+
+	// Vector3
+	let right = Vector3.Right()
+	let up = Vector3.Up()
+	let fwd = right.Cross(up)
+	t.Assert(NearEq(fwd.x as F64, 0.0, 1e-5))
+	t.Assert(NearEq(fwd.y as F64, 0.0, 1e-5))
+	t.Assert(NearEq(fwd.z as F64, 1.0, 1e-5))
+	t.Assert(NearEq(Vector3.New(1.0 as F32, 2.0 as F32, 2.0 as F32).Length() as F64, 3.0, 1e-5))
+
+	// Color
+	let c = Color.Rgba(1.0 as F32, 0.5 as F32, 0.0 as F32, 1.0 as F32)
+	t.Equal(c.ToHex(), "#ff8000ff")
+	let cl = Color.Black().Lerp(Color.White(), 0.5 as F32)
+	t.Assert(NearEq(cl.r as F64, 0.5, 1e-5))
+
+	// Transform2D (90 deg rotation + translation)
+	let t2 = Transform2D.FromRotationOrigin(math.PI * 0.5, Vector2.New(10.0 as F32, 5.0 as F32))
+	let pt = t2.Xform(Vector2.New(2.0 as F32, 0.0 as F32))
+	t.Assert(NearEq(pt.x as F64, 10.0, 1e-4))
+	t.Assert(NearEq(pt.y as F64, 7.0, 1e-4))
+	t.Assert(NearEq(t2.Determinant() as F64, 1.0, 1e-4))
+
+	let scaled = Transform2D.FromScaleOrigin(Vector2.New(2.0 as F32, 3.0 as F32), Vector2.Zero())
+	let composed = t2.Mul(scaled)
+	t.Assert(NearEq(composed.Determinant() as F64, 6.0, 1e-4))
+
+	// StringName
+	let sn1 = StringName.New("_process")
+	let sn2 = StringName.New("_process")
+	let sn3 = StringName.New("_ready")
+	t.Assert(sn1.Equals(sn2))
+	t.Assert(!sn1.Equals(sn3))
+	t.Assert(sn1.hash != 0u64)
+
+	// Variant tagged union
+	let vNil: Variant = .Nil
+	t.Assert(vNil.IsNil())
+	t.Assert(vNil.VariantType() == .Nil)
+	t.Equal(vNil.ToString(), "null")
+
+	let vInt: Variant = .Int(42)
+	t.Assert(vInt.VariantType() == .Int)
+	t.Assert(vInt.AsInt() == .Some(42))
+	t.Assert(NearEq(vInt.AsFloat() ?? 0.0, 42.0, 1e-6))
+
+	let vStr: Variant = .StringName(sn1)
+	t.Assert(vStr.VariantType() == .StringName)
+	t.Assert(vStr.AsString() == .Some("_process"))
+
+	let vArr: Variant = .Array([.Bool(true), .Int(7), .String("ok")])
+	t.Assert(vArr.VariantType() == .Array)
+	t.Equal(vArr.ToString(), "[true, 7, ok]")
+}
+
+@Test
+fun TestGdExtensionCAbiLayoutsAndPopulateInit(t: ^testing.Test) {
+	let ptrSz = SizeOf[USize]()
+
+	// Exact C ABI struct sizes
+	t.Equal(SizeOf[Vector2](), 8)
+	t.Equal(SizeOf[Vector3](), 12)
+	t.Equal(SizeOf[Color](), 16)
+	t.Equal(SizeOf[Transform2D](), 24)
+	t.Equal(SizeOf[GDExtensionCallError](), 12)
+	t.Assert(SizeOf[GDExtensionInitialization]() >= 4 + 3 * ptrSz)
+	t.Assert(SizeOf[GDExtensionPropertyInfo]() >= 12 + 3 * ptrSz)
+	t.Assert(SizeOf[GDExtensionClassMethodInfo]() >= 16 + 7 * ptrSz)
+	t.Assert(SizeOf[GDExtensionClassCreationInfo2]() >= 19 * ptrSz)
+
+	// VariantType roundtrip 0..38
+	var code: I32 = 0 as I32
+	for code <= 38 as I32 {
+		match GDExtensionVariantType.FromCode(code) {
+			.Some(vt) => t.Assert(vt.ToCode() == code)
+			.None => t.Assert(false)
+		}
+		code += 1 as I32
+	}
+	t.Assert(GDExtensionVariantType.FromCode(999 as I32) == .None)
+	t.Assert(GDExtensionVariantType.PackedColorArray.ToCode() == 37 as I32)
+
+	// GDExtensionInterface & PopulateInitialization
+	let iface = GDExtensionInterface.New(.Some(ffi.CFunc.Of(StubProcLookup)), .None)
+	t.Assert(!iface.HasProc("classdb_register_extension_class2"))
+
+	var initStruct = GDExtensionInitialization{}
+	let ok = PopulateInitialization(
+		unsafe &initStruct,
+		.Scene,
+		.Some(ffi.CFunc.Of(StubInitCb)),
+		.Some(ffi.CFunc.Of(StubInitCb)),
+	)
+	t.Assert(ok == 1u8)
+	t.Assert(initStruct.minimumInitializationLevel == GDEXTENSION_INITIALIZATION_SCENE)
+	t.Assert(initStruct.initialize != .None)
+	t.Assert(initStruct.deinitialize != .None)
+}
+
+@Test
+fun TestExtensionRegistryAndLifecycleOrdering(t: ^testing.Test) {
+	var reg = ExtensionRegistry.New("my_game_init")
+
+	t.Assert(reg.RegisterClass("Player", "Node2D").Ok() != .None)
+	// Duplicate class rejected
+	match reg.RegisterClass("Player", "Node2D") {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => {
+			t.Assert(e.kind == .Duplicate)
+			t.Assert(e.message.Contains("duplicate Godot class"))
+			t.Assert(e.ToString().Contains("duplicate: "))
+		}
+	}
+	// Unknown class rejected for method/property/signal
+	match reg.RegisterMethod("Missing", RegisteredMethod.New("foo", [], .Nil)) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => {
+			t.Assert(e.kind == .NotFound)
+			t.Assert(e.message.Contains("unknown Godot class"))
+		}
+	}
+
+	t.Assert(reg.RegisterProperty("Player", RegisteredProperty.New("speed", .Float, "get_speed", "set_speed"))
+		.Ok() != .None)
+	match reg.RegisterProperty("Player", RegisteredProperty.New("speed", .Float, "get_speed", "set_speed")) {
+		.Ok(_) => t.Assert(false)
+		.Err(e) => {
+			t.Assert(e.kind == .Duplicate)
+			t.Assert(e.message.Contains("duplicate property"))
+		}
+	}
+
+	t.Assert(reg.RegisterMethod("Player", RegisteredMethod.New("take_damage", [.Int], .Int)).Ok() != .None)
+	t.Assert(reg.RegisterSignal("Player", RegisteredSignal.New("health_changed", ["hp"], [.Int])).Ok() != .None)
+
+	t.Equal(reg.ClassCount(), 1)
+	t.Equal(reg.TotalProperties(), 1)
+	t.Equal(reg.TotalMethods(), 1)
+	t.Equal(reg.TotalSignals(), 1)
+
+	match reg.FindClass("Player") {
+		.Some(c) => {
+			t.Equal(c.baseClass, "Node2D")
+			t.Equal(c.methods[0].name, "take_damage")
+		}
+		.None => t.Assert(false)
+	}
+
+	// Register multiple hooks across levels and verify forward init / reverse deinit order
+	reg.OnLevel(.Core, "core_a", .None, .None)
+	reg.OnLevel(.Scene, "scene_first", .None, .None)
+	reg.OnLevel(.Scene, "scene_second", .None, .None)
+	reg.OnLevel(.Editor, "editor_tools", .None, .None)
+
+	reg.InitializeAll()
+	reg.DeinitializeAll()
+
+	t.Equal(reg.lifecycleLog.Len(), 8)
+	t.Equal(reg.lifecycleLog[0], "init:CORE:core_a")
+	t.Equal(reg.lifecycleLog[1], "init:SCENE:scene_first")
+	t.Equal(reg.lifecycleLog[2], "init:SCENE:scene_second")
+	t.Equal(reg.lifecycleLog[3], "init:EDITOR:editor_tools")
+	t.Equal(reg.lifecycleLog[4], "deinit:EDITOR:editor_tools")
+	t.Equal(reg.lifecycleLog[5], "deinit:SCENE:scene_second")
+	t.Equal(reg.lifecycleLog[6], "deinit:SCENE:scene_first")
+	t.Equal(reg.lifecycleLog[7], "deinit:CORE:core_a")
+}
+
+@Test
+fun TestGdExtensionManifestGenerationAllTargets(t: ^testing.Test) {
+	let opts = GeneratorOptions{
+		entrySymbol: "parcel_init"
+		compatibilityMinimum: "4.3"
+		reloadable: true
+		libName: "parcel_ext"
+		binDir: "res://addons/parcel/bin/"
+	}
+	let manifest = GenerateGdExtensionManifest(opts)
+	t.Assert(manifest.Contains("[configuration]"))
+	t.Assert(manifest.Contains(#"entry_symbol = "parcel_init""#))
+	t.Assert(manifest.Contains(#"compatibility_minimum = "4.3""#))
+	t.Assert(manifest.Contains("reloadable = true"))
+	t.Assert(manifest.Contains("[libraries]"))
+	t.Assert(manifest.Contains(#"macos.arm64 = "res://addons/parcel/bin/libparcel_ext.macos.arm64.dylib""#))
+	t.Assert(manifest.Contains(#"windows.x86_64 = "res://addons/parcel/bin/parcel_ext.windows.x86_64.dll""#))
+	t.Assert(manifest.Contains(#"linux.x86_64 = "res://addons/parcel/bin/libparcel_ext.linux.x86_64.so""#))
+	t.Assert(manifest.Contains(#"linux.arm64 = "res://addons/parcel/bin/libparcel_ext.linux.arm64.so""#))
+	t.Assert(manifest.Contains(#"android.arm64 = "res://addons/parcel/bin/libparcel_ext.android.arm64.so""#))
+	t.Assert(manifest.Contains(#"ios.arm64 = "res://addons/parcel/bin/libparcel_ext.ios.arm64.a""#))
+	t.Assert(manifest.Contains(#"web.wasm32 = "res://addons/parcel/bin/parcel_ext.web.wasm32.wasm""#))
+}

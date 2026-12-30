@@ -1,0 +1,297 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.ffi as sffi
+import std.fs
+import std.gen
+import std.process
+import std.strings
+import std.testing
+
+@Test
+fun TestGeneratedBindingsRuntimeClassDbLifecycleWithStubProcs(t: ^testing.Test) {
+	let linBin = FindLocalLinBinary()
+	let pkgDir = FindLocalPkgDir()
+	if linBin == "" || pkgDir == "" {
+		return
+	}
+
+	let demoSource = """
+		@GodotClass(base = "Node2D")
+		@GodotSignal(name = "scored", params = "points:I64")
+		pub struct DemoPlayer {
+			@GodotExport
+			pub speed: F64 = 120.0
+		}
+
+		def DemoPlayer {
+			@GodotMethod
+			pub fun AddScore(var self, delta: I64) -> I64 {
+				delta
+			}
+		}
+		"""
+	let bundle = GenerateFromSource(
+		"src/demo_player.lin",
+		demoSource,
+		GeneratorOptions{ entrySymbol: "demo_gdext_init"; libName: "demo_game" },
+	)
+	t.Assert(!bundle.schema.HasErrors())
+
+	let tmp = t.TempDir().Replace("\\", "/")
+	let runDir = tmp + "/godot_mf1_runtime"
+	t.Assert(fs.EnsureDir(runDir + "/src").Ok() != .None)
+	let relPkg = RelPathFromDir(runDir, pkgDir)
+	let tomlSrc = """
+		[package]
+		name = "godot_mf1_runtime"
+		version = "0.1.0"
+		entry = "src"
+
+		[dependencies]
+		godot = { path = "__PKG_DIR__" }
+		""".Replace(
+		"__PKG_DIR__",
+		relPkg,
+	)
+	t.Assert(fs.WriteText(runDir + "/lin.toml", tomlSrc).Ok() != .None)
+	SeedLockfile(pkgDir, runDir)
+	t.Assert(fs.WriteText(runDir + "/src/godot_bindings.gen.lin", bundle.bindingsLin).Ok() != .None)
+
+	let runtimeTestSrc = """
+		@file:When(BuildTarget.IS_TEST)
+
+		import godot
+		import std.ffi as sffi
+		import std.testing
+
+		unsafe var gLog: ?List[String] = .None
+		unsafe var gNames: ?List[String] = .None
+
+		fun LogLine(s: String) {
+			unsafe {
+				if let .Some(l) = gLog {
+					l.Push(s)
+				}
+			}
+		}
+
+		fun LogContains(log: List[String], needle: String) -> Bool {
+			var i: I64 = 0
+			for i < log.Len() {
+				if log[i] == needle { return true }
+				i += 1
+			}
+			false
+		}
+
+		fun LogIndexOf(log: List[String], needle: String) -> I64 {
+			var i: I64 = 0
+			for i < log.Len() {
+				if log[i] == needle { return i }
+				i += 1
+			}
+			-1
+		}
+
+		fun AddName(src: *U8) -> U64 {
+			let value = unsafe sffi.StringFromC(src)
+			unsafe {
+				if let .Some(tbl) = gNames {
+					tbl.Push(value)
+					return tbl.Len() as U64
+				}
+			}
+			0u64
+		}
+
+		fun NameOf(ptr: ?*ffi.CVoid) -> String {
+			match ptr {
+				.Some(raw) => {
+					let p = raw as *U64
+					let h = unsafe p[0]
+					unsafe {
+						if let .Some(tbl) = gNames {
+							if h >= 1u64 && h <= tbl.Len() as U64 {
+								return tbl[(h - 1u64) as I64]
+							}
+						}
+					}
+					"?"
+				}
+				.None => "null"
+			}
+		}
+
+		fun StubSn(dest: *ffi.CVoid, src: *U8) {
+			let h = AddName(src)
+			let p = dest as *U64
+			unsafe {
+				p[0] = h
+			}
+		}
+
+		fun StubStr(dest: *ffi.CVoid, src: *U8) {
+			let h = AddName(src)
+			let p = dest as *U64
+			unsafe {
+				p[0] = h
+			}
+		}
+
+		fun StubClass(_lib: ?*ffi.CVoid, cls: ?*ffi.CVoid, parent: ?*ffi.CVoid, _info: *godot.GDExtensionClassCreationInfo2) {
+			LogLine("class:" + NameOf(cls) + ":" + NameOf(parent))
+		}
+
+		fun StubMethod(_lib: ?*ffi.CVoid, cls: ?*ffi.CVoid, info: *godot.GDExtensionClassMethodInfo) {
+			let pName = unsafe info.name
+			LogLine("method:" + NameOf(cls) + ":" + NameOf(pName))
+		}
+
+		fun StubProp(_lib: ?*ffi.CVoid, cls: ?*ffi.CVoid, info: *godot.GDExtensionPropertyInfo, _setter: ?*ffi.CVoid, _getter: ?*ffi.CVoid) {
+			let pName = unsafe info.name
+			LogLine("property:" + NameOf(cls) + ":" + NameOf(pName))
+		}
+
+		fun StubSig(_lib: ?*ffi.CVoid, cls: ?*ffi.CVoid, name: ?*ffi.CVoid, _args: ?*godot.GDExtensionPropertyInfo, _count: I64) {
+			LogLine("signal:" + NameOf(cls) + ":" + NameOf(name))
+		}
+
+		fun StubUnreg(_lib: ?*ffi.CVoid, cls: ?*ffi.CVoid) {
+			LogLine("unreg:" + NameOf(cls))
+		}
+
+		fun StubLookup(namePtr: *U8) -> ?*ffi.CVoid {
+			let name = unsafe sffi.StringFromC(namePtr)
+			if name == godot.GDEXTENSION_PROC_STRING_NAME_NEW_UTF8 {
+				unsafe { return .Some(ffi.CFunc.Of(StubSn).Addr() as *ffi.CVoid) }
+			}
+			if name == godot.GDEXTENSION_PROC_STRING_NEW_UTF8 {
+				unsafe { return .Some(ffi.CFunc.Of(StubStr).Addr() as *ffi.CVoid) }
+			}
+			if name == godot.GDEXTENSION_PROC_CLASSDB_REGISTER_CLASS2 {
+				unsafe { return .Some(ffi.CFunc.Of(StubClass).Addr() as *ffi.CVoid) }
+			}
+			if name == godot.GDEXTENSION_PROC_CLASSDB_REGISTER_METHOD {
+				unsafe { return .Some(ffi.CFunc.Of(StubMethod).Addr() as *ffi.CVoid) }
+			}
+			if name == godot.GDEXTENSION_PROC_CLASSDB_REGISTER_PROPERTY {
+				unsafe { return .Some(ffi.CFunc.Of(StubProp).Addr() as *ffi.CVoid) }
+			}
+			if name == godot.GDEXTENSION_PROC_CLASSDB_REGISTER_SIGNAL {
+				unsafe { return .Some(ffi.CFunc.Of(StubSig).Addr() as *ffi.CVoid) }
+			}
+			if name == godot.GDEXTENSION_PROC_CLASSDB_UNREGISTER_CLASS {
+				unsafe { return .Some(ffi.CFunc.Of(StubUnreg).Addr() as *ffi.CVoid) }
+			}
+			.None
+		}
+
+		@Test
+		fun TestGeneratedLifecycleCallsClassDb(t: ^testing.Test) {
+			let log: List[String] = []
+			let names: List[String] = []
+			unsafe {
+				gLog = .Some(log)
+				gNames = .Some(names)
+			}
+			let lib = unsafe alloc.Alloc[U8](8) as *ffi.CVoid
+			var init = godot.GDExtensionInitialization{}
+			let ok = GdExtensionInit(.Some(ffi.CFunc.Of(StubLookup)), .Some(lib), unsafe &init)
+			t.Equal(ok, 1u8)
+			let noUserdata: ?*ffi.CVoid = .None
+			match init.initialize {
+				.Some(cb) => unsafe { cb.Call(noUserdata, godot.GDEXTENSION_INITIALIZATION_SCENE) }
+				.None => t.Assert(false)
+			}
+			match init.deinitialize {
+				.Some(cb) => unsafe { cb.Call(noUserdata, godot.GDEXTENSION_INITIALIZATION_SCENE) }
+				.None => t.Assert(false)
+			}
+			t.Assert(LogContains(log, "class:DemoPlayer:Node2D"))
+			t.Assert(LogContains(log, "method:DemoPlayer:add_score"))
+			t.Assert(LogContains(log, "property:DemoPlayer:speed"))
+			t.Assert(LogContains(log, "signal:DemoPlayer:scored"))
+			t.Assert(LogContains(log, "unreg:DemoPlayer"))
+			let classIdx = LogIndexOf(log, "class:DemoPlayer:Node2D")
+			let unregIdx = LogIndexOf(log, "unreg:DemoPlayer")
+			t.Assert(classIdx >= 0 && unregIdx > classIdx)
+			unsafe {
+				alloc.Free(lib as *U8)
+			}
+		}
+		"""
+	t.Assert(fs.WriteText(runDir + "/src/mf1_runtime_test.lin", runtimeTestSrc).Ok() != .None)
+	t.Equal(
+		RunLinTest(linBin, runDir),
+		0,
+		"generated bindings must call ClassDB register/unregister via stub procs at runtime",
+	)
+}
+
+@Test
+fun TestGenKitEscapingAndSourceSnapshotDelegation(t: ^testing.Test) {
+	// Dollar-interpolation, tab, CR/LF, C0/DEL, and UTF-8 escaping via gen_kit.AppendQuotedLinString
+	let sb1 = StringBuilder.New()
+	AppendLinStringLiteral(sb1, "price=$" + "{amount}\tline1\r\nline2")
+	t.Equal(sb1.Build(), #""price=\$"# + #"{amount}\tline1\r\nline2""#)
+
+	let sb2 = StringBuilder.New()
+	AppendLinStringLiteral(sb2, "\0\x01\x1F\x7F中文_Ω")
+	t.Equal(sb2.Build(), #""\x00\x01\x1f\x7f中文_Ω""#)
+
+	let sbField = StringBuilder.New()
+	AppendQuotedField(sbField, "entry_symbol = ", "init$" + "{x}\tok")
+	t.Equal(sbField.Build(), #"entry_symbol = "init\$"# + #"{x}\tok"\#n"#)
+
+	// ToSnakeCase delegation golden
+	t.Equal(ToSnakeCase("TakeDamage"), "take_damage")
+	t.Equal(ToSnakeCase("HTTPRequest"), "http_request")
+	t.Equal(ToSnakeCase("maxHP"), "max_hp")
+
+	// Source snapshot delegation preserves CRLF, string-embedded //, def ownership, and line numbers
+	let crlfSrc = "@GodotClass(base: \"Node2D\", icon: \"res://icons/hero.svg\") // comment\r\n@GodotSignal(name = \"hp_changed\", params = \"hp:I64\")\r\npub struct Hero {\r\n\t@GodotExport(hint: \"range\", hintString: \"0,100,1\")\r\n\tpub maxHp: I64 = 100\r\n}\r\n\r\ndef Hero {\r\n\t@GodotMethod\r\n\tpub fun TakeDamage(var self, amount: I64) -> I64 {\r\n\t\tamount\r\n\t}\r\n}\r\n"
+	let schema = ExtractSchemaFromSource("src/hero.lin", crlfSrc, GeneratorOptions.Default())
+	t.Assert(!schema.HasErrors())
+	t.Equal(schema.classes.Len(), 1)
+	let hero = schema.classes[0]
+	t.Equal(hero.name, "Hero")
+	t.Equal(hero.baseClass, "Node2D")
+	t.Equal(hero.icon, "res://icons/hero.svg")
+	t.Equal(hero.line, 3)
+	t.Equal(hero.exports.Len(), 1)
+	t.Equal(hero.exports[0].godotName, "max_hp")
+	t.Equal(hero.exports[0].line, 5)
+	t.Equal(hero.methods.Len(), 1)
+	t.Equal(hero.methods[0].godotName, "take_damage")
+	t.Assert(hero.methods[0].isMethod)
+	t.Equal(hero.methods[0].line, 10)
+	t.Equal(hero.signals.Len(), 1)
+	t.Equal(hero.signals[0].name, "hp_changed")
+	t.Equal(hero.signals[0].line, 2)
+}
+
+@Test
+fun TestGodotErrorEqAndToString(t: ^testing.Test) {
+	let e1 = GodotError.New(.InvalidInput, "bad name")
+	let e2 = GodotError.New(.InvalidInput, "bad name")
+	let e3 = GodotError.New(.Duplicate, "bad name")
+	let e4 = GodotError.New(.NotFound, "missing")
+	let e5 = GodotError.New(.Allocation, "oom")
+	let e6 = GodotError.New(.Internal, "boom")
+
+	t.Assert(e1 == e2)
+	t.Assert(e1 != e3)
+	t.Assert(e1.kind == .InvalidInput)
+	t.Assert(e1.kind != .Duplicate)
+	t.Equal(e1.ToString(), "invalid_input: bad name")
+	t.Equal(e3.ToString(), "duplicate: bad name")
+	t.Equal(e4.ToString(), "not_found: missing")
+	t.Equal(e5.ToString(), "allocation: oom")
+	t.Equal(e6.ToString(), "internal: boom")
+	t.Equal(
+		WrapClassDbError("godot: StringName value contains an interior NUL byte or failed to allocate").kind,
+		.InvalidInput,
+	)
+	t.Equal(WrapClassDbError("godot: failed to allocate native String storage").kind, .Allocation)
+	t.Equal(WrapClassDbError("unexpected").kind, .Internal)
+}

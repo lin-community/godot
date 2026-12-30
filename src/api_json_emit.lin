@@ -1,0 +1,545 @@
+//! Type mapping and deterministic Lin stub emission from parsed Godot API IR.
+
+import std.strings
+
+// --- Type Mapping for Generated Lin Stubs ---
+
+/// Maps a Godot `extension_api.json` type name to a Lin type name suitable for generated bindings.
+pub fun MapGodotApiTypeToLin(godotType: String, alias: String, knownClasses: Set[String]) -> String {
+	let t = godotType.Trim()
+	if t == "" || t == "void" {
+		return "Unit"
+	}
+	if t == "bool" {
+		return "Bool"
+	}
+	if t == "int" || t == "int8" || t == "int16" || t == "int32" || t == "int64" ||
+			t == "uint8" || t == "uint16" || t == "uint32" || t == "uint64" ||
+			t.StartsWith("enum::") || t.StartsWith("bitfield::") {
+		return "I64"
+	}
+	if t == "float" || t == "double" || t == "real" {
+		return "F64"
+	}
+	if t == "String" || t == "StringName" || t == "NodePath" {
+		return "String"
+	}
+	if t == "Vector2" {
+		return alias + ".Vector2"
+	}
+	if t == "Vector3" {
+		return alias + ".Vector3"
+	}
+	if t == "Color" {
+		return alias + ".Color"
+	}
+	if t == "Transform2D" {
+		return alias + ".Transform2D"
+	}
+	if knownClasses.Has(t) {
+		return SanitizeLinIdent(t, "ApiObject")
+	}
+	"?*ffi.CVoid"
+}
+
+fun PassesFilter(name: String, filter: List[String]) -> Bool {
+	if filter.Len() == 0 {
+		return true
+	}
+	for f in filter {
+		if f == name {
+			return true
+		}
+	}
+	false
+}
+
+fun AppendPtrcallArgPrep(
+	sb: StringBuilder,
+	alias: String,
+	argVar: String,
+	godotType: String,
+	knownClasses: Set[String],
+	index: I64,
+) -> String {
+	let slotVar = "rawArg" + index.ToString()
+	let t = godotType.Trim()
+	if t == "bool" {
+		sb.Append("\t\tvar ")
+		sb.Append(slotVar)
+		sb.Append(": U8 = if ")
+		sb.Append(argVar)
+		sb.Append(" { 1u8 } else { 0u8 }\n")
+		return "unsafe (&" + slotVar + ") as *ffi.CVoid"
+	}
+	if t == "String" {
+		sb.Append("\t\tlet ")
+		sb.Append(slotVar)
+		sb.Append(" = match api.NewRawString(")
+		sb.Append(argVar)
+		sb.Append(") {\n\t\t\t.Ok(p) => p\n\t\t\t.Err(e) => return .Err(e)\n\t\t}\n")
+		sb.Append("\t\tdefer api.FreeRawString(")
+		sb.Append(slotVar)
+		sb.Append(")\n")
+		return slotVar
+	}
+	if t == "StringName" || t == "NodePath" {
+		sb.Append("\t\tlet ")
+		sb.Append(slotVar)
+		sb.Append(" = match api.NewRawStringName(")
+		sb.Append(argVar)
+		sb.Append(") {\n\t\t\t.Ok(p) => p\n\t\t\t.Err(e) => return .Err(e)\n\t\t}\n")
+		sb.Append("\t\tdefer api.FreeRawStringName(")
+		sb.Append(slotVar)
+		sb.Append(")\n")
+		return slotVar
+	}
+	if knownClasses.Has(t) {
+		sb.Append("\t\tvar ")
+		sb.Append(slotVar)
+		sb.Append(": ?*ffi.CVoid = ")
+		sb.Append(argVar)
+		sb.Append(".ptr\n")
+		return "unsafe (&" + slotVar + ") as *ffi.CVoid"
+	}
+	_ = alias
+	sb.Append("\t\tvar ")
+	sb.Append(slotVar)
+	sb.Append(" = ")
+	sb.Append(argVar)
+	sb.Append("\n")
+	"unsafe (&" + slotVar + ") as *ffi.CVoid"
+}
+
+fun AppendMethodStub(
+	sb: StringBuilder,
+	alias: String,
+	cls: ApiClassSpec,
+	m: ApiMethodSpec,
+	knownClasses: Set[String],
+	classStructName: String,
+) {
+	let methodLinName = ToPascalCase(m.name, "CallMethod")
+	let hashConstName = ToUpperSnakeCase(cls.name) + "_METHOD_" + ToUpperSnakeCase(m.name) + "_HASH"
+	let retLinType = MapGodotApiTypeToLin(m.returnType, alias, knownClasses)
+	let retIsUnit = retLinType == "Unit"
+	let retIsClass = knownClasses.Has(m.returnType.Trim())
+
+	sb.Append("\t/// Generated binding for `")
+	sb.Append(cls.name)
+	sb.Append(".")
+	sb.Append(m.name)
+	sb.Append("` (hash=")
+	sb.AppendI64(m.hash)
+	sb.Append(").\n")
+	sb.Append("\tpub fun ")
+	sb.Append(methodLinName)
+	sb.Append("(")
+	if !m.isStatic {
+		sb.Append("self, ")
+	}
+	sb.Append("api: ")
+	sb.Append(alias)
+	sb.Append(".ObjectBindApi")
+	var ai: I64 = 0
+	for arg in m.arguments {
+		sb.Append(", ")
+		sb.Append(SanitizeLinIdent(arg.name, "arg" + ai.ToString()))
+		sb.Append(": ")
+		sb.Append(MapGodotApiTypeToLin(arg.godotType, alias, knownClasses))
+		ai += 1
+	}
+	sb.Append(") -> ")
+	if m.isVararg {
+		sb.Append("*ffi.CVoid ! ")
+		sb.Append(alias)
+		sb.Append(".GodotError {\n")
+		sb.Append("\t\tlet mb = match api.GetMethodBind(")
+		AppendLinStringLiteral(sb, cls.name)
+		sb.Append(", ")
+		AppendLinStringLiteral(sb, m.name)
+		sb.Append(", ")
+		sb.Append(hashConstName)
+		sb.Append(") {\n\t\t\t.Ok(b) => b\n\t\t\t.Err(e) => return .Err(e)\n\t\t}\n")
+		sb.Append("""
+					let retVar = match api.NewRawVariantNil() {
+						.Ok(p) => p
+						.Err(e) => return .Err(e)
+					}
+
+			""")
+		let instExpr = if m.isStatic { ".None" } else { "self.ptr" }
+		if m.arguments.Len() == 0 {
+			sb.Append("\t\tmatch api.Call(mb, ")
+			sb.Append(instExpr)
+			sb.Append("""
+				, .None, 0, retVar) {
+							.Ok(_) => .Ok(retVar)
+							.Err(e) => {
+								api.FreeRawVariant(retVar)
+								.Err(e)
+							}
+						}
+
+				""")
+		} else {
+			sb.Append("\t\tlet args: List[?*ffi.CVoid] = []\n")
+			var vi: I64 = 0
+			for arg in m.arguments {
+				let aVar = SanitizeLinIdent(arg.name, "arg" + vi.ToString())
+				let t = arg.godotType.Trim()
+				sb.Append("\t\tlet vArg")
+				sb.AppendI64(vi)
+				sb.Append(" = match ")
+				if t == "bool" {
+					sb.Append("api.NewRawVariantFromBool(")
+					sb.Append(aVar)
+					sb.Append(")")
+				} else if t == "float" || t == "double" || t == "real" {
+					sb.Append("api.NewRawVariantFromF64(")
+					sb.Append(aVar)
+					sb.Append(")")
+				} else if t == "String" {
+					sb.Append("api.NewRawVariantFromString(")
+					sb.Append(aVar)
+					sb.Append(")")
+				} else if t == "StringName" || t == "NodePath" {
+					sb.Append("api.NewRawVariantFromStringName(")
+					sb.Append(aVar)
+					sb.Append(")")
+				} else if t == "int" || t == "int64" || t == "int32" || t == "uint64" ||
+						t == "uint32" || t.StartsWith("enum::") || t.StartsWith("bitfield::") {
+					sb.Append("api.NewRawVariantFromI64(")
+					sb.Append(aVar)
+					sb.Append(")")
+				} else {
+					sb.Append("api.NewRawVariantNil()")
+					sb.Append(" // fallback for ")
+					sb.Append(t)
+				}
+				sb.Append("""
+					 {
+								.Ok(p) => p
+								.Err(e) => {
+									api.FreeRawVariant(retVar)
+									return .Err(e)
+								}
+							}
+
+					""")
+				sb.Append("\t\tdefer api.FreeRawVariant(vArg")
+				sb.AppendI64(vi)
+				sb.Append(")\n")
+				sb.Append("\t\targs.Push(.Some(vArg")
+				sb.AppendI64(vi)
+				sb.Append("))\n")
+				vi += 1
+			}
+			sb.Append("\t\tvar callRes: Result[Unit, ")
+			sb.Append(alias)
+			sb.Append(".GodotError] = .Ok(.())\n")
+			sb.Append("\t\tfixed (args) {\n")
+			sb.Append("\t\t\t// SAFETY: args is pinned for the duration of Call.\n")
+			sb.Append("\t\t\tcallRes = api.Call(mb, ")
+			sb.Append(instExpr)
+			sb.Append(", .Some(unsafe args.AsPtr()), args.Len(), retVar)\n")
+			sb.Append("\t\t}\n")
+			sb.Append("""
+						match callRes {
+							.Ok(_) => .Ok(retVar)
+							.Err(e) => {
+								api.FreeRawVariant(retVar)
+								.Err(e)
+							}
+						}
+
+				""")
+		}
+		sb.Append("\t}\n\n")
+		_ = classStructName
+		return
+	}
+
+	sb.Append(retLinType)
+	sb.Append(" ! ")
+	sb.Append(alias)
+	sb.Append(".GodotError {\n")
+	sb.Append("\t\tlet mb = match api.GetMethodBind(")
+	AppendLinStringLiteral(sb, cls.name)
+	sb.Append(", ")
+	AppendLinStringLiteral(sb, m.name)
+	sb.Append(", ")
+	sb.Append(hashConstName)
+	sb.Append(") {\n\t\t\t.Ok(b) => b\n\t\t\t.Err(e) => return .Err(e)\n\t\t}\n")
+
+	let ptrExprs: List[String] = []
+	var pi: I64 = 0
+	for arg in m.arguments {
+		let aVar = SanitizeLinIdent(arg.name, "arg" + pi.ToString())
+		ptrExprs.Push(AppendPtrcallArgPrep(sb, alias, aVar, arg.godotType, knownClasses, pi))
+		pi += 1
+	}
+
+	let argsPtrExpr = if ptrExprs.Len() == 0 {
+		".None"
+	} else {
+		sb.Append("\t\tvar argPtrs: Array[?*ffi.CVoid, ")
+		sb.AppendI64(ptrExprs.Len())
+		sb.Append("] = [")
+		var xi: I64 = 0
+		for pe in ptrExprs {
+			if xi > 0 {
+				sb.Append(", ")
+			}
+			sb.Append(".Some(")
+			sb.Append(pe)
+			sb.Append(")")
+			xi += 1
+		}
+		sb.Append("]\n")
+		".Some(unsafe (&argPtrs[0]) as *?*ffi.CVoid)"
+	}
+
+	let rt = m.returnType.Trim()
+	let retPtrExpr = if retIsUnit {
+		".None"
+	} else if rt == "bool" {
+		sb.Append("\t\tvar retRaw: U8 = 0u8\n")
+		".Some(unsafe (&retRaw) as *ffi.CVoid)"
+	} else if rt == "String" || rt == "StringName" || rt == "NodePath" {
+		sb.Append("""
+					let retRaw = match api.AllocRawString() {
+						.Ok(p) => p
+						.Err(e) => return .Err(e)
+					}
+
+			""")
+		if rt == "String" {
+			sb.Append("\t\tdefer api.FreeRawString(retRaw)\n")
+		} else {
+			sb.Append("\t\tdefer api.FreeRawStringName(retRaw)\n")
+		}
+		".Some(retRaw)"
+	} else if retIsClass {
+		sb.Append("\t\tvar retRaw: ?*ffi.CVoid = .None\n")
+		".Some(unsafe (&retRaw) as *ffi.CVoid)"
+	} else if rt == "int" || rt == "int8" || rt == "int16" || rt == "int32" || rt == "int64" ||
+			rt == "uint8" || rt == "uint16" || rt == "uint32" || rt == "uint64" ||
+			rt.StartsWith("enum::") || rt.StartsWith("bitfield::") {
+		sb.Append("\t\tvar retRaw: I64 = 0\n")
+		".Some(unsafe (&retRaw) as *ffi.CVoid)"
+	} else if rt == "float" || rt == "double" || rt == "real" {
+		sb.Append("\t\tvar retRaw: F64 = 0.0\n")
+		".Some(unsafe (&retRaw) as *ffi.CVoid)"
+	} else if rt == "Vector2" {
+		sb.Append("\t\tvar retRaw = ")
+		sb.Append(alias)
+		sb.Append(".Vector2.Zero()\n")
+		".Some(unsafe (&retRaw) as *ffi.CVoid)"
+	} else if rt == "Vector3" {
+		sb.Append("\t\tvar retRaw = ")
+		sb.Append(alias)
+		sb.Append(".Vector3.Zero()\n")
+		".Some(unsafe (&retRaw) as *ffi.CVoid)"
+	} else if rt == "Color" {
+		sb.Append("\t\tvar retRaw = ")
+		sb.Append(alias)
+		sb.Append(".Color.Black()\n")
+		".Some(unsafe (&retRaw) as *ffi.CVoid)"
+	} else if rt == "Transform2D" {
+		sb.Append("\t\tvar retRaw = ")
+		sb.Append(alias)
+		sb.Append(".Transform2D.Identity()\n")
+		".Some(unsafe (&retRaw) as *ffi.CVoid)"
+	} else {
+		sb.Append("\t\tvar retRaw: ?*ffi.CVoid = .None\n")
+		".Some(unsafe (&retRaw) as *ffi.CVoid)"
+	}
+
+	if m.isStatic {
+		sb.Append("\t\t// SAFETY: stack argument pointers and return slot remain valid for static ptrcall.\n")
+		sb.Append("\t\tapi.PtrcallStatic(mb, ")
+		sb.Append(argsPtrExpr)
+		sb.Append(", ")
+		sb.Append(retPtrExpr)
+		sb.Append(")\n")
+	} else {
+		sb.Append("\t\t// SAFETY: stack argument pointers and return slot remain valid for ptrcall.\n")
+		sb.Append("\t\tmatch api.Ptrcall(mb, self.ptr, ")
+		sb.Append(argsPtrExpr)
+		sb.Append(", ")
+		sb.Append(retPtrExpr)
+		sb.Append(") {\n\t\t\t.Ok(_) => {}\n\t\t\t.Err(e) => return .Err(e)\n\t\t}\n")
+	}
+
+	if retIsUnit {
+		sb.Append("\t\t.Ok(.())\n")
+	} else if rt == "bool" {
+		sb.Append("\t\t.Ok(retRaw != 0u8)\n")
+	} else if rt == "String" || rt == "StringName" || rt == "NodePath" {
+		sb.Append("\t\tapi.ReadRawString(retRaw)\n")
+	} else if retIsClass {
+		sb.Append("\t\t.Ok(")
+		sb.Append(retLinType)
+		sb.Append("{ ptr: retRaw })\n")
+	} else {
+		sb.Append("\t\t.Ok(retRaw)\n")
+	}
+	sb.Append("\t}\n\n")
+}
+
+/// Generates deterministic, warning-free Lin wrapper bindings from a parsed `ApiExtensionSpec`.
+pub fun GenerateExtensionApiLin(spec: ApiExtensionSpec, opts: ApiCodegenOptions) -> String {
+	let alias = if opts.godotImportAlias.Trim().Len() > 0 {
+		opts.godotImportAlias.Trim()
+	} else {
+		"godot"
+	}
+	let sortedClasses = SortApiClasses(spec.classes)
+	let knownClasses: Set[String] = []
+	for cls in sortedClasses {
+		if PassesFilter(cls.name, opts.classFilter) {
+			knownClasses.Add(cls.name)
+		}
+	}
+
+	let sb = StringBuilder.WithCapacity(4096)
+	if opts.emitBanner {
+		sb.Append("// Code generated from Godot extension_api.json by lin-community/godot. DO NOT EDIT.\n")
+		if spec.versionFullName.Len() > 0 {
+			sb.Append("// Godot version: ")
+			sb.Append(spec.versionFullName)
+			sb.Append("\n")
+		} else {
+			sb.Append("// Godot version: ")
+			sb.AppendI64(spec.versionMajor)
+			sb.Append(".")
+			sb.AppendI64(spec.versionMinor)
+			sb.Append(".")
+			sb.AppendI64(spec.versionPatch)
+			sb.Append("\n")
+		}
+		sb.Append("\n")
+	}
+	sb.Append("import ")
+	sb.Append(alias)
+	sb.Append("\nimport core.ffi\n\n")
+
+	for cls in sortedClasses {
+		if !PassesFilter(cls.name, opts.classFilter) {
+			continue
+		}
+		let structName = SanitizeLinIdent(cls.name, "GodotApiClass")
+		sb.Append("// --- ")
+		sb.Append(cls.name)
+		sb.Append(" ---\n\n")
+
+		// Enum constants
+		for en in SortApiEnums(cls.enums) {
+			let enumPrefix = ToUpperSnakeCase(cls.name) + "_" + ToUpperSnakeCase(en.name)
+			for ev in SortApiEnumValues(en.values) {
+				sb.Append("pub const ")
+				sb.Append(enumPrefix)
+				sb.Append("_")
+				sb.Append(ToUpperSnakeCase(ev.name))
+				sb.Append(": I64 = ")
+				sb.AppendI64(ev.value)
+				sb.Append("\n")
+			}
+			if en.values.Len() > 0 {
+				sb.Append("\n")
+			}
+		}
+
+		// Method hash constants
+		let sortedMethods = SortApiMethods(cls.methods)
+		var wroteHash = false
+		for m in sortedMethods {
+			if m.isVirtual && !opts.includeVirtual {
+				continue
+			}
+			sb.Append("pub const ")
+			sb.Append(ToUpperSnakeCase(cls.name))
+			sb.Append("_METHOD_")
+			sb.Append(ToUpperSnakeCase(m.name))
+			sb.Append("_HASH: I64 = ")
+			sb.AppendI64(m.hash)
+			sb.Append("\n")
+			wroteHash = true
+		}
+		if wroteHash {
+			sb.Append("\n")
+		}
+
+		// Wrapper struct
+		sb.Append("/// Generated wrapper for Godot class `")
+		sb.Append(cls.name)
+		sb.Append("`.\n")
+		sb.Append("pub struct ")
+		sb.Append(structName)
+		sb.Append(" {\n\tpub ptr: ?*ffi.CVoid = .None\n}\n\n")
+
+		sb.Append("def ")
+		sb.Append(structName)
+		sb.Append(" {\n")
+		sb.Append("\tpub fun FromRaw(ptr: ?*ffi.CVoid) -> ")
+		sb.Append(structName)
+		sb.Append(" {\n\t\t")
+		sb.Append(structName)
+		sb.Append("{ ptr: ptr }\n\t}\n\n")
+		sb.Append("\tpub fun Null() -> ")
+		sb.Append(structName)
+		sb.Append(" {\n\t\t")
+		sb.Append(structName)
+		sb.Append("{ ptr: .None }\n\t}\n\n")
+		sb.Append("\tpub fun IsValid(self) -> Bool {\n\t\tself.ptr != .None\n\t}\n\n")
+		sb.Append("\tpub fun Raw(self) -> ?*ffi.CVoid {\n\t\tself.ptr\n\t}\n\n")
+		sb.Append("\tpub fun ClassName(self) -> String {\n\t\t_ = self\n\t\t")
+		AppendLinStringLiteral(sb, cls.name)
+		sb.Append("\n\t}\n\n")
+
+		if cls.isInstantiable {
+			sb.Append("\tpub fun Construct(api: ")
+			sb.Append(alias)
+			sb.Append(".ObjectBindApi) -> ")
+			sb.Append(structName)
+			sb.Append(" ! ")
+			sb.Append(alias)
+			sb.Append(".GodotError {\n\t\tmatch api.ConstructObject(")
+			AppendLinStringLiteral(sb, cls.name)
+			sb.Append(") {\n\t\t\t.Ok(p) => .Ok(")
+			sb.Append(structName)
+			sb.Append("{ ptr: .Some(p) })\n\t\t\t.Err(e) => .Err(e)\n\t\t}\n\t}\n\n")
+		}
+
+		if cls.inherits.Len() > 0 && knownClasses.Has(cls.inherits) {
+			let parentName = SanitizeLinIdent(cls.inherits, "Parent")
+			sb.Append("\tpub fun As")
+			sb.Append(parentName)
+			sb.Append("(self) -> ")
+			sb.Append(parentName)
+			sb.Append(" {\n\t\t")
+			sb.Append(parentName)
+			sb.Append("{ ptr: self.ptr }\n\t}\n\n")
+		}
+
+		for m in sortedMethods {
+			if m.isVirtual && !opts.includeVirtual {
+				continue
+			}
+			AppendMethodStub(sb, alias, cls, m, knownClasses, structName)
+		}
+
+		sb.Append("}\n\n")
+	}
+
+	sb.Build()
+}
+
+/// Parses a Godot `extension_api.json` subset and generates deterministic Lin bindings in one call.
+pub fun GenerateExtensionApiFromJson(jsonSrc: String, opts: ApiCodegenOptions) -> String ! GodotError {
+	match ParseExtensionApiJson(jsonSrc) {
+		.Ok(spec) => .Ok(GenerateExtensionApiLin(spec, opts))
+		.Err(e) => .Err(e)
+	}
+}

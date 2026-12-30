@@ -1,0 +1,391 @@
+//! Godot `Resource`, `PackedScene`, `Input`, `Engine`, and `SceneTree` wrappers.
+
+import core.ffi
+
+/// Typed wrapper for Godot 4 `Resource` (inherits `RefCounted` -> `Object`).
+pub struct Resource {
+	pub ptr: ?*ffi.CVoid = .None
+}
+
+def Resource {
+	pub fun FromRaw(ptr: ?*ffi.CVoid) -> Resource {
+		Resource{ ptr: ptr }
+	}
+
+	pub fun Null() -> Resource {
+		Resource{ ptr: .None }
+	}
+
+	pub fun Construct(api: ObjectBindApi) -> Resource ! GodotError {
+		match api.ConstructObject("Resource") {
+			.Ok(p) => .Ok(Resource{ ptr: .Some(p) })
+			.Err(e) => .Err(e)
+		}
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.ptr != .None
+	}
+
+	pub fun Raw(self) -> ?*ffi.CVoid {
+		self.ptr
+	}
+
+	pub fun AsRefCounted(self) -> RefCounted {
+		RefCounted{ ptr: self.ptr }
+	}
+
+	pub fun AsObject(self) -> Object {
+		Object{ ptr: self.ptr }
+	}
+
+	pub fun GetPath(self, api: ObjectBindApi) -> String ! GodotError {
+		Ptrcall0String(api, "Resource", "get_path", HASH_RESOURCE_GET_PATH, self.ptr)
+	}
+
+	pub fun SetPath(self, api: ObjectBindApi, path: String) -> Unit ! GodotError {
+		Ptrcall1StringArgVoid(api, "Resource", "set_path", HASH_RESOURCE_SET_PATH, self.ptr, path)
+	}
+
+	pub fun GetName(self, api: ObjectBindApi) -> String ! GodotError {
+		Ptrcall0String(api, "Resource", "get_name", HASH_RESOURCE_GET_NAME, self.ptr)
+	}
+
+	pub fun SetName(self, api: ObjectBindApi, name: String) -> Unit ! GodotError {
+		Ptrcall1StringArgVoid(api, "Resource", "set_name", HASH_RESOURCE_SET_NAME, self.ptr, name)
+	}
+
+	pub fun Duplicate(self, api: ObjectBindApi, subresources: Bool) -> Resource ! GodotError {
+		var arg: U8 = if subresources { 1u8 } else { 0u8 }
+		var ret: ?*ffi.CVoid = .None
+		// SAFETY: &arg and &ret stay valid for the duration of Ptrcall1Raw.
+		let argPtr = unsafe &arg as *ffi.CVoid
+		let retPtr = unsafe &ret as *ffi.CVoid
+		match Ptrcall1Raw(api, "Resource", "duplicate", HASH_RESOURCE_DUPLICATE, self.ptr, argPtr, .Some(retPtr)) {
+			.Ok(_) => .Ok(Resource{ ptr: ret })
+			.Err(e) => .Err(e)
+		}
+	}
+}
+
+// =========================================================================
+// 8. PackedScene
+// =========================================================================
+
+/// Typed wrapper for Godot 4 `PackedScene` (inherits `Resource` -> `RefCounted` -> `Object`).
+pub struct PackedScene {
+	pub ptr: ?*ffi.CVoid = .None
+}
+
+def PackedScene {
+	pub fun FromRaw(ptr: ?*ffi.CVoid) -> PackedScene {
+		PackedScene{ ptr: ptr }
+	}
+
+	pub fun Null() -> PackedScene {
+		PackedScene{ ptr: .None }
+	}
+
+	pub fun Construct(api: ObjectBindApi) -> PackedScene ! GodotError {
+		match api.ConstructObject("PackedScene") {
+			.Ok(p) => .Ok(PackedScene{ ptr: .Some(p) })
+			.Err(e) => .Err(e)
+		}
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.ptr != .None
+	}
+
+	pub fun Raw(self) -> ?*ffi.CVoid {
+		self.ptr
+	}
+
+	pub fun AsResource(self) -> Resource {
+		Resource{ ptr: self.ptr }
+	}
+
+	pub fun AsRefCounted(self) -> RefCounted {
+		RefCounted{ ptr: self.ptr }
+	}
+
+	pub fun AsObject(self) -> Object {
+		Object{ ptr: self.ptr }
+	}
+
+	pub fun Instantiate(self, api: ObjectBindApi) -> Node ! GodotError {
+		match Ptrcall0Obj(api, "PackedScene", "instantiate", HASH_PACKED_SCENE_INSTANTIATE, self.ptr) {
+			.Ok(p) => .Ok(Node{ ptr: p })
+			.Err(e) => .Err(e)
+		}
+	}
+
+	pub fun CanInstantiate(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(api, "PackedScene", "can_instantiate", HASH_PACKED_SCENE_CAN_INSTANTIATE, self.ptr)
+	}
+
+	pub fun Pack(self, api: ObjectBindApi, path: Node) -> I64 ! GodotError {
+		let nodePtr = match path.ptr {
+			.Some(p) => p
+			.None => return .Err(GodotError.New(.InvalidInput, "cannot pack null Node"))
+		}
+		var arg: ?*ffi.CVoid = .Some(nodePtr)
+		var ret: I64 = 0
+		// SAFETY: &arg and &ret stay valid during Ptrcall1Raw.
+		let argPtr = unsafe &arg as *ffi.CVoid
+		let retPtr = unsafe &ret as *ffi.CVoid
+		match Ptrcall1Raw(api, "PackedScene", "pack", HASH_PACKED_SCENE_PACK, self.ptr, argPtr, .Some(retPtr)) {
+			.Ok(_) => .Ok(ret)
+			.Err(e) => .Err(e)
+		}
+	}
+}
+
+// =========================================================================
+// 9. Input (Singleton)
+// =========================================================================
+
+/// Typed wrapper for the Godot 4 `Input` singleton (inherits `Object`).
+pub struct Input {
+	pub ptr: ?*ffi.CVoid = .None
+}
+
+def Input {
+	pub fun FromRaw(ptr: ?*ffi.CVoid) -> Input {
+		Input{ ptr: ptr }
+	}
+
+	pub fun Null() -> Input {
+		Input{ ptr: .None }
+	}
+
+	pub fun Singleton(api: ObjectBindApi) -> Input ! GodotError {
+		match api.GetSingleton("Input") {
+			.Ok(p) => .Ok(Input{ ptr: .Some(p) })
+			.Err(e) => .Err(e)
+		}
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.ptr != .None
+	}
+
+	pub fun Raw(self) -> ?*ffi.CVoid {
+		self.ptr
+	}
+
+	pub fun AsObject(self) -> Object {
+		Object{ ptr: self.ptr }
+	}
+
+	pub fun IsActionPressed(self, api: ObjectBindApi, action: String) -> Bool ! GodotError {
+		Ptrcall1StringNameRetBool(api, "Input", "is_action_pressed", HASH_INPUT_IS_ACTION_PRESSED, self.ptr, action)
+	}
+
+	pub fun IsActionJustPressed(self, api: ObjectBindApi, action: String) -> Bool ! GodotError {
+		Ptrcall1StringNameRetBool(
+			api,
+			"Input",
+			"is_action_just_pressed",
+			HASH_INPUT_IS_ACTION_JUST_PRESSED,
+			self.ptr,
+			action,
+		)
+	}
+
+	pub fun IsActionJustReleased(self, api: ObjectBindApi, action: String) -> Bool ! GodotError {
+		Ptrcall1StringNameRetBool(
+			api,
+			"Input",
+			"is_action_just_released",
+			HASH_INPUT_IS_ACTION_JUST_RELEASED,
+			self.ptr,
+			action,
+		)
+	}
+
+	pub fun GetActionStrength(self, api: ObjectBindApi, action: String) -> F64 ! GodotError {
+		Ptrcall1StringNameRetF64(api, "Input", "get_action_strength", HASH_INPUT_GET_ACTION_STRENGTH, self.ptr, action)
+	}
+
+	pub fun GetMousePosition(self, api: ObjectBindApi) -> Vector2 ! GodotError {
+		Ptrcall0Vec2(api, "Input", "get_mouse_position", HASH_INPUT_GET_MOUSE_POSITION, self.ptr)
+	}
+
+	pub fun GetAxis(self, api: ObjectBindApi, negativeAction: String, positiveAction: String) -> F64 ! GodotError {
+		let negSn = match api.NewRawStringName(negativeAction) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer api.FreeRawStringName(negSn)
+		let posSn = match api.NewRawStringName(positiveAction) {
+			.Ok(p) => p
+			.Err(e) => return .Err(e)
+		}
+		defer api.FreeRawStringName(posSn)
+		var ret: F64 = 0.0
+		// SAFETY: &ret stays valid during Ptrcall2Raw.
+		let retPtr = unsafe &ret as *ffi.CVoid
+		match Ptrcall2Raw(api, "Input", "get_axis", HASH_INPUT_GET_AXIS, self.ptr, negSn, posSn, .Some(retPtr)) {
+			.Ok(_) => .Ok(ret)
+			.Err(e) => .Err(e)
+		}
+	}
+}
+
+// =========================================================================
+// 10. Engine (Singleton)
+// =========================================================================
+
+/// Typed wrapper for the Godot 4 `Engine` singleton (inherits `Object`).
+pub struct Engine {
+	pub ptr: ?*ffi.CVoid = .None
+}
+
+def Engine {
+	pub fun FromRaw(ptr: ?*ffi.CVoid) -> Engine {
+		Engine{ ptr: ptr }
+	}
+
+	pub fun Null() -> Engine {
+		Engine{ ptr: .None }
+	}
+
+	pub fun Singleton(api: ObjectBindApi) -> Engine ! GodotError {
+		match api.GetSingleton("Engine") {
+			.Ok(p) => .Ok(Engine{ ptr: .Some(p) })
+			.Err(e) => .Err(e)
+		}
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.ptr != .None
+	}
+
+	pub fun Raw(self) -> ?*ffi.CVoid {
+		self.ptr
+	}
+
+	pub fun AsObject(self) -> Object {
+		Object{ ptr: self.ptr }
+	}
+
+	pub fun GetMaxFps(self, api: ObjectBindApi) -> I64 ! GodotError {
+		Ptrcall0I64(api, "Engine", "get_max_fps", HASH_ENGINE_GET_MAX_FPS, self.ptr)
+	}
+
+	pub fun SetMaxFps(self, api: ObjectBindApi, fps: I64) -> Unit ! GodotError {
+		Ptrcall1I64ArgVoid(api, "Engine", "set_max_fps", HASH_ENGINE_SET_MAX_FPS, self.ptr, fps)
+	}
+
+	pub fun GetPhysicsTicksPerSecond(self, api: ObjectBindApi) -> I64 ! GodotError {
+		Ptrcall0I64(api, "Engine", "get_physics_ticks_per_second", HASH_ENGINE_GET_PHYSICS_TICKS_PER_SECOND, self.ptr)
+	}
+
+	pub fun SetPhysicsTicksPerSecond(self, api: ObjectBindApi, ticks: I64) -> Unit ! GodotError {
+		Ptrcall1I64ArgVoid(
+			api,
+			"Engine",
+			"set_physics_ticks_per_second",
+			HASH_ENGINE_SET_PHYSICS_TICKS_PER_SECOND,
+			self.ptr,
+			ticks,
+		)
+	}
+
+	pub fun GetTimeScale(self, api: ObjectBindApi) -> F64 ! GodotError {
+		Ptrcall0F64(api, "Engine", "get_time_scale", HASH_ENGINE_GET_TIME_SCALE, self.ptr)
+	}
+
+	pub fun SetTimeScale(self, api: ObjectBindApi, scale: F64) -> Unit ! GodotError {
+		Ptrcall1F64ArgVoid(api, "Engine", "set_time_scale", HASH_ENGINE_SET_TIME_SCALE, self.ptr, scale)
+	}
+
+	pub fun IsEditorHint(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(api, "Engine", "is_editor_hint", HASH_ENGINE_IS_EDITOR_HINT, self.ptr)
+	}
+
+	pub fun GetFramesDrawn(self, api: ObjectBindApi) -> I64 ! GodotError {
+		Ptrcall0I64(api, "Engine", "get_frames_drawn", HASH_ENGINE_GET_FRAMES_DRAWN, self.ptr)
+	}
+}
+
+// =========================================================================
+// 11. SceneTree
+// =========================================================================
+
+/// Typed wrapper for Godot 4 `SceneTree` (inherits `MainLoop` -> `Object`).
+pub struct SceneTree {
+	pub ptr: ?*ffi.CVoid = .None
+}
+
+def SceneTree {
+	pub fun FromRaw(ptr: ?*ffi.CVoid) -> SceneTree {
+		SceneTree{ ptr: ptr }
+	}
+
+	pub fun Null() -> SceneTree {
+		SceneTree{ ptr: .None }
+	}
+
+	pub fun Construct(api: ObjectBindApi) -> SceneTree ! GodotError {
+		match api.ConstructObject("SceneTree") {
+			.Ok(p) => .Ok(SceneTree{ ptr: .Some(p) })
+			.Err(e) => .Err(e)
+		}
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.ptr != .None
+	}
+
+	pub fun Raw(self) -> ?*ffi.CVoid {
+		self.ptr
+	}
+
+	pub fun AsObject(self) -> Object {
+		Object{ ptr: self.ptr }
+	}
+
+	pub fun Quit(self, api: ObjectBindApi, exitCode: I64) -> Unit ! GodotError {
+		Ptrcall1I64ArgVoid(api, "SceneTree", "quit", HASH_SCENE_TREE_QUIT, self.ptr, exitCode)
+	}
+
+	pub fun SetPaused(self, api: ObjectBindApi, paused: Bool) -> Unit ! GodotError {
+		Ptrcall1BoolArgVoid(api, "SceneTree", "set_paused", HASH_SCENE_TREE_SET_PAUSED, self.ptr, paused)
+	}
+
+	pub fun IsPaused(self, api: ObjectBindApi) -> Bool ! GodotError {
+		Ptrcall0Bool(api, "SceneTree", "is_paused", HASH_SCENE_TREE_IS_PAUSED, self.ptr)
+	}
+
+	pub fun GetCurrentScene(self, api: ObjectBindApi) -> Node ! GodotError {
+		match Ptrcall0Obj(api, "SceneTree", "get_current_scene", HASH_SCENE_TREE_GET_CURRENT_SCENE, self.ptr) {
+			.Ok(p) => .Ok(Node{ ptr: p })
+			.Err(e) => .Err(e)
+		}
+	}
+
+	pub fun ChangeSceneToFile(self, api: ObjectBindApi, path: String) -> I64 ! GodotError {
+		Ptrcall1StringRetI64(
+			api,
+			"SceneTree",
+			"change_scene_to_file",
+			HASH_SCENE_TREE_CHANGE_SCENE_TO_FILE,
+			self.ptr,
+			path,
+		)
+	}
+
+	pub fun GetFrame(self, api: ObjectBindApi) -> I64 ! GodotError {
+		Ptrcall0I64(api, "SceneTree", "get_frame", HASH_SCENE_TREE_GET_FRAME, self.ptr)
+	}
+
+	pub fun GetNodeCount(self, api: ObjectBindApi) -> I64 ! GodotError {
+		Ptrcall0I64(api, "SceneTree", "get_node_count", HASH_SCENE_TREE_GET_NODE_COUNT, self.ptr)
+	}
+}
+
+// =========================================================================
+// 12. AudioStreamPlayer
+// =========================================================================
