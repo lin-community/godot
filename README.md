@@ -35,7 +35,7 @@ Reusable **Godot 4 (4.2 / 4.3 / 4.4) GDExtension SDK** and **`std.gen` binding &
 
 ```toml
 [dependencies]
-godot = { pkg = "lin-community/godot", version = "0.2.1" }
+godot = { pkg = "lin-community/godot", version = "0.2.4" }
 
 [[generators]]
 name = "godot_gdext"
